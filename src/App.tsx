@@ -1,17 +1,39 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { TopBar, type View } from "./components/TopBar";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
+import { call, isTauri } from "./lib/tauri";
 import type { BookMeta } from "./types/book";
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");
   const [currentBook, setCurrentBook] = useState<BookMeta | null>(null);
+  const [books, setBooks] = useState<BookMeta[]>([]);
+
+  const refreshBooks = useCallback(async () => {
+    if (!isTauri()) return;
+    try {
+      const list = await call<BookMeta[]>("list_books");
+      setBooks(list);
+    } catch {
+      // 书架拉取失败保留现有列表，待下次刷新。
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshBooks();
+  }, [refreshBooks]);
 
   const openBook = (book: BookMeta) => {
     setCurrentBook(book);
     setView("reader");
   };
+
+  // 封面提取缓存成功后，同步更新书架与当前条目记录。
+  const handleCoverSaved = useCallback((bookId: string, coverPath: string) => {
+    setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, coverPath } : b)));
+    setCurrentBook((prev) => (prev && prev.id === bookId ? { ...prev, coverPath } : prev));
+  }, []);
 
   const backToShelf = () => setView("shelf");
 
@@ -19,9 +41,9 @@ export default function App() {
     <div className="app-shell">
       <TopBar view={view} onNavigate={setView} />
       {view === "shelf" ? (
-        <ShelfPage onOpenBook={openBook} />
+        <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
       ) : (
-        <ReaderPage book={currentBook} onBack={backToShelf} />
+        <ReaderPage book={currentBook} onBack={backToShelf} onCoverSaved={handleCoverSaved} />
       )}
     </div>
   );

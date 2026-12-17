@@ -1,3 +1,4 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { call } from "./tauri";
 
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
@@ -76,4 +77,29 @@ export function metadataCreator(m?: FolitateMetadata): string {
     return raw.filter((x): x is string => typeof x === "string").join("、");
   }
   return "";
+}
+
+/** 把后端返回的本地封面绝对路径转成 WebView 可访问的 asset 协议地址。 */
+export function coverSrc(absPath: string | null): string | null {
+  if (!absPath) return null;
+  return convertFileSrc(absPath);
+}
+
+/** 从 Blob 推断封面缓存扩展名；无法识别时回退 png。 */
+export function extFromBlob(blob: Blob): string {
+  const mime = blob.type || "";
+  switch (mime) {
+    case "image/jpeg":
+      return "jpg";
+    case "image/png":
+      return "png";
+    case "image/gif":
+      return "gif";
+    case "image/webp":
+      return "webp";
+    case "image/avif":
+      return "avif";
+    default:
+      return "png";
+  }
 }

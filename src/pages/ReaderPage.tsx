@@ -6,9 +6,10 @@ import { PdfStage } from "../stages/PdfStage";
 interface ReaderPageProps {
   book: BookMeta | null;
   onBack: () => void;
+  onCoverSaved?: (bookId: string, coverPath: string) => void;
 }
 
-export function ReaderPage({ book, onBack }: ReaderPageProps) {
+export function ReaderPage({ book, onBack, onCoverSaved }: ReaderPageProps) {
   if (!book) {
     return (
       <main className="page reader-page">
@@ -26,11 +27,11 @@ export function ReaderPage({ book, onBack }: ReaderPageProps) {
         <span className="reader-title">{book.title}</span>
       </div>
       {book.format === "pdf" ? (
-        <PdfStage book={book} />
+        <PdfStage book={book} onCoverSaved={onCoverSaved} />
       ) : book.format === "folder" ? (
         <FolderStage book={book} />
       ) : (
-        <FoliateStage book={book} />
+        <FoliateStage book={book} onCoverSaved={onCoverSaved} />
       )}
     </main>
   );

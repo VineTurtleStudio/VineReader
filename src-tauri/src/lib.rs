@@ -23,9 +23,18 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
     if !path.is_dir() {
         return Err("路径不是有效目录".to_string());
     }
-    let entries = library::scan_directory(&path);
+    let mut entries = library::scan_directory(&path);
     let added_at = now_secs();
-    for entry in &entries {
+    for entry in &mut entries {
+        // 散图文件夹：把首张图复制进封面缓存目录，书架经 asset 协议读取缓存。
+        if entry.format == "folder" {
+            let src = library::normalize_path(&entry.file_path);
+            if let Some(image) = library::first_image(&src) {
+                if let Ok(cached) = state.cache_copy_cover(&entry.id, &image) {
+                    entry.cover_path = Some(cached);
+                }
+            }
+        }
         state.upsert_book(entry, added_at)?;
     }
     state.list_books()
@@ -58,6 +67,30 @@ fn list_directory_images(dir: String) -> Result<Vec<String>, String> {
     Ok(library::list_directory_images(&p))
 }
 
+/// 保存封面图片到本地缓存目录并回写书库记录，返回缓存绝对路径。
+/// 封面来自内核提取或首页渲染，不落回源电子书文件；重复保存按书 ID 覆盖同一张封面。
+#[tauri::command]
+fn save_cover(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    bytes: Vec<u8>,
+    ext: String,
+) -> Result<String, String> {
+    let ext = ext.to_lowercase();
+    if !library::COVER_EXTS.contains(&ext.as_str()) {
+        return Err("不支持的封面图片格式".to_string());
+    }
+    if bytes.is_empty() {
+        return Err("封面数据为空".to_string());
+    }
+    let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
+    let cover_path = state.covers_dir().join(file_name);
+    std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
+    let abs = cover_path.to_string_lossy().into_owned();
+    state.set_cover(&book_id, &abs)?;
+    Ok(abs)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -77,7 +110,8 @@ pub fn run() {
             scan_directory,
             list_books,
             read_file_bytes,
-            list_directory_images
+            list_directory_images,
+            save_cover
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

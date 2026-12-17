@@ -1,17 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
+import { extFromBlob } from "../lib/reader";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 type PdfJs = typeof import("pdfjs-dist");
 
 interface PdfStageProps {
   book: BookMeta;
+  /** 首页封面提取并缓存成功后回调，便于回书架刷新封面。 */
+  onCoverSaved?: (bookId: string, coverPath: string) => void;
 }
 
-export function PdfStage({ book }: PdfStageProps) {
+export function PdfStage({ book, onCoverSaved }: PdfStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
+  const coverSavedRef = useRef(false);
+  const onCoverRef = useRef(onCoverSaved);
+  onCoverRef.current = onCoverSaved;
   const [numPages, setNumPages] = useState(0);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -23,6 +29,7 @@ export function PdfStage({ book }: PdfStageProps) {
     setError(null);
     setLoading(true);
     docRef.current = null;
+    coverSavedRef.current = false;
     let pdfjsLib: PdfJs | null = null;
 
     (async () => {
@@ -45,7 +52,7 @@ export function PdfStage({ book }: PdfStageProps) {
     };
   }, [book.filePath]);
 
-  // 渲染当前页
+  // 渲染当前页；首页渲染成功后截取为封面缓存
   useEffect(() => {
     const doc = docRef.current;
     const canvas = canvasRef.current;
@@ -56,8 +63,28 @@ export function PdfStage({ book }: PdfStageProps) {
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       await page.render({ canvas, viewport }).promise;
+
+      if (index === 0 && !coverSavedRef.current) {
+        coverSavedRef.current = true;
+        canvas.toBlob((blob) => {
+          if (!blob) return;
+          (async () => {
+            try {
+              const buf = new Uint8Array(await blob.arrayBuffer());
+              const path = await call<string>("save_cover", {
+                bookId: book.id,
+                bytes: Array.from(buf),
+                ext: extFromBlob(blob),
+              });
+              onCoverRef.current?.(book.id, path);
+            } catch {
+              // 封面提取失败不阻断阅读。
+            }
+          })();
+        }, "image/png");
+      }
     })().catch(() => {});
-  }, [numPages, index]);
+  }, [numPages, index, book.id]);
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(numPages - 1, i + 1));

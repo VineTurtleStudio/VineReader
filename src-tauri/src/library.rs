@@ -169,16 +169,25 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         .unwrap_or("未命名文件夹")
         .to_string();
     let file_path = dir.to_string_lossy().into_owned();
+    let cover_path = first_image(dir).map(|p| p.to_string_lossy().into_owned());
     BookEntry {
         id: file_path.clone(),
         title,
         author: String::new(),
         format: "folder".to_string(),
-        cover_path: None,
+        cover_path,
         file_path,
         progress: 0.0,
         added_at: 0,
     }
+}
+
+/// 取目录内按自然排序的首张图片，作为散图文件夹封面。
+pub fn first_image(dir: &Path) -> Option<PathBuf> {
+    let mut images: Vec<PathBuf> = Vec::new();
+    collect_images(dir, &mut images);
+    images.sort_by(|a, b| natural_cmp(a.file_name(), b.file_name()));
+    images.into_iter().next()
 }
 
 /// 递归收集目录内全部图片文件，按文件名做自然排序后返回路径列表。
@@ -253,3 +262,28 @@ fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> std:
 pub fn normalize_path(raw: &str) -> PathBuf {
     PathBuf::from(raw)
 }
+
+/// 把书 ID 规整为安全文件名片段：保留字母数字、`-`、`_`、`.`，其余替换为 `_`，超长截断。
+/// 仅用于封面缓存命名，不参与路径拼接以外的用途。
+pub fn safe_file_name(raw: &str) -> String {
+    let mut s: String = raw
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if s.len() > 80 {
+        s.truncate(80);
+    }
+    if s.is_empty() {
+        s = "cover".to_string();
+    }
+    s
+}
+
+/// 封面图片允许的扩展名白名单。
+pub const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif"];

@@ -1,8 +1,9 @@
 //! SQLite 持久化：书库条目、进度、书签、批注等本地资产。
 //!
-//! 数据库文件放在应用配置目录；结构变更走版本迁移，不回写源电子书文件。
+//! 数据库文件放在应用配置目录；封面缓存目录与其同级的 `covers/`。
+//! 结构变更走版本迁移，不回写源电子书文件。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use rusqlite::Connection;
@@ -12,20 +13,33 @@ use crate::library::BookEntry;
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
 pub struct DbState {
     conn: Mutex<Connection>,
+    covers_dir: PathBuf,
 }
 
 impl DbState {
-    /// 在给定路径打开（或创建）数据库并执行迁移。
-    pub fn open(path: &PathBuf) -> Result<Self, String> {
-        if let Some(parent) = path.parent() {
+    /// 在给定数据库路径打开（或创建）并执行迁移；封面目录取其同级 `covers/`。
+    pub fn open(db_path: &PathBuf) -> Result<Self, String> {
+        if let Some(parent) = db_path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let conn = Connection::open(path).map_err(|e| e.to_string())?;
+        let covers_dir = db_path
+            .parent()
+            .map(|p| p.join("covers"))
+            .unwrap_or_else(|| PathBuf::from("covers"));
+        std::fs::create_dir_all(&covers_dir).map_err(|e| e.to_string())?;
+
+        let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
         let state = Self {
             conn: Mutex::new(conn),
+            covers_dir,
         };
         state.migrate()?;
         Ok(state)
+    }
+
+    /// 封面缓存目录绝对路径。
+    pub fn covers_dir(&self) -> &PathBuf {
+        &self.covers_dir
     }
 
     fn migrate(&self) -> Result<(), String> {
@@ -74,6 +88,39 @@ impl DbState {
         )
         .map(|_| ())
         .map_err(|e| e.to_string())
+    }
+
+    /// 回写某条书目的封面缓存路径；不改动源文件。
+    pub fn set_cover(&self, book_id: &str, cover_path: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET cover_path = ?2 WHERE id = ?1",
+            (book_id, cover_path),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// 把散图文件夹的首张图复制进封面缓存目录并回写记录，返回缓存绝对路径。
+    /// 源图保持不动；扩展名不在白名单时回退为 png。
+    pub fn cache_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+        let ext = src
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+        let ext = if crate::library::COVER_EXTS.contains(&ext.as_str()) {
+            ext
+        } else {
+            "png".to_string()
+        };
+        let file_name = format!("{}.{}", crate::library::safe_file_name(book_id), ext);
+        let dest = self.covers_dir.join(file_name);
+        std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+        let abs = dest.to_string_lossy().into_owned();
+        self.set_cover(book_id, &abs)?;
+        Ok(abs)
     }
 
     /// 读取全部书库条目，按入库时间排序。

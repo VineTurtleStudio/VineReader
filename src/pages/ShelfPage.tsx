@@ -1,30 +1,24 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
+import { coverSrc } from "../lib/reader";
 import type { BookMeta } from "../types/book";
 
 interface ShelfPageProps {
+  books: BookMeta[];
   onOpenBook: (book: BookMeta) => void;
+  onRefresh: () => Promise<void>;
 }
 
-export function ShelfPage({ onOpenBook }: ShelfPageProps) {
-  const [books, setBooks] = useState<BookMeta[]>([]);
+/** 取书名首字符作占位封面字符；空书名回退为 📖。 */
+function coverInitial(title: string): string {
+  const t = title.trim();
+  return t ? t.slice(0, 1) : "📖";
+}
+
+export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const refresh = async () => {
-    if (!isTauri()) return;
-    try {
-      const list = await call<BookMeta[]>("list_books");
-      setBooks(list);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    }
-  };
-
-  useEffect(() => {
-    void refresh();
-  }, []);
 
   const pickAndScan = async () => {
     if (!isTauri()) {
@@ -36,8 +30,8 @@ export function ShelfPage({ onOpenBook }: ShelfPageProps) {
     try {
       const dir = await open({ directory: true, multiple: false });
       if (typeof dir === "string") {
-        const result = await call<BookMeta[]>("scan_directory", { dir });
-        setBooks(result);
+        await call("scan_directory", { dir });
+        await onRefresh();
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -66,22 +60,31 @@ export function ShelfPage({ onOpenBook }: ShelfPageProps) {
         {books.length === 0 ? (
           <div className="shelf-empty">暂无书籍 — 点击「导入文件夹」扫描本地书库</div>
         ) : (
-          books.map((book) => (
-            <button
-              key={book.id}
-              type="button"
-              className="shelf-card"
-              onClick={() => onOpenBook(book)}
-            >
-              <div className="shelf-cover">
-                {book.coverPath && <img src={book.coverPath} alt="" draggable={false} />}
-              </div>
-              <div className="shelf-title">{book.title}</div>
-              <div className="shelf-author">
-                {book.author || book.format.toUpperCase()}
-              </div>
-            </button>
-          ))
+          books.map((book) => {
+            const src = coverSrc(book.coverPath);
+            return (
+              <button
+                key={book.id}
+                type="button"
+                className="shelf-card"
+                onClick={() => onOpenBook(book)}
+              >
+                <div className="shelf-cover">
+                  {src ? (
+                    <img src={src} alt="" draggable={false} loading="lazy" />
+                  ) : (
+                    <span className="shelf-cover-placeholder" aria-hidden="true">
+                      {coverInitial(book.title)}
+                    </span>
+                  )}
+                </div>
+                <div className="shelf-title">{book.title}</div>
+                <div className="shelf-author">
+                  {book.author || book.format.toUpperCase()}
+                </div>
+              </button>
+            );
+          })
         )}
       </section>
     </main>

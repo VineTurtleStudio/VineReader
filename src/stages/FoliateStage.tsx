@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import "foliate-js/view.js";
 import type { BookMeta } from "../types/book";
+import { call } from "../lib/tauri";
 import {
+  extFromBlob,
   mountFoliateView,
   metadataCreator,
   metadataTitle,
@@ -14,13 +16,17 @@ const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
 
 interface FoliateStageProps {
   book: BookMeta;
+  /** 封面提取并缓存成功后回调，便于回书架刷新封面。 */
+  onCoverSaved?: (bookId: string, coverPath: string) => void;
 }
 
-export function FoliateStage({ book }: FoliateStageProps) {
+export function FoliateStage({ book, onCoverSaved }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ title: string; author: string } | null>(null);
+  const onCoverRef = useRef(onCoverSaved);
+  onCoverRef.current = onCoverSaved;
 
   useEffect(() => {
     let cancelled = false;
@@ -28,6 +34,21 @@ export function FoliateStage({ book }: FoliateStageProps) {
     if (!container) return;
 
     setError(null);
+
+    const saveCover = async (bookId: string, cover: Blob) => {
+      try {
+        const buf = new Uint8Array(await cover.arrayBuffer());
+        const ext = extFromBlob(cover);
+        const path = await call<string>("save_cover", {
+          bookId,
+          bytes: Array.from(buf),
+          ext,
+        });
+        if (!cancelled) onCoverRef.current?.(bookId, path);
+      } catch {
+        // 封面缺失或提取失败不阻断阅读，后续可手动重新提取。
+      }
+    };
 
     (async () => {
       try {
@@ -39,6 +60,8 @@ export function FoliateStage({ book }: FoliateStageProps) {
         if (cancelled) return;
         const m = view.book?.metadata;
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
+        const cover = await view.book?.getCover?.();
+        if (cover && cover.size > 0) void saveCover(book.id, cover);
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
@@ -49,7 +72,7 @@ export function FoliateStage({ book }: FoliateStageProps) {
       container.replaceChildren();
       viewRef.current = null;
     };
-  }, [book.filePath]);
+  }, [book.filePath, book.id]);
 
   const unsupported = !FOLIATE_FORMATS.has(book.format);
 
