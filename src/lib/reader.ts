@@ -91,6 +91,7 @@ function inferMime(name: string): string {
     case "azw":
       return "application/vnd.amazon.ebook";
     case "fb2":
+    case "fbz":
       return "application/x-fictionbook+xml";
     case "cbz":
       return "application/vnd.comicbook+zip";

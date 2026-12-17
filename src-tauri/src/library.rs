@@ -29,7 +29,7 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
         "epub" => Some("epub"),
         "mobi" => Some("mobi"),
         "azw3" | "azw" => Some("azw3"),
-        "fb2" => Some("fb2"),
+        "fb2" | "fbz" => Some("fb2"),
         "txt" => Some("txt"),
         "pdf" => Some("pdf"),
         "cbz" | "zip" => Some("cbz"),
