@@ -8,7 +8,7 @@
 
 ## 状态
 
-- **当前阶段**：P0 可运行骨架。Tauri 2 壳 + React/Vite/TS 前端已可编译起窗；书库扫描入库、SQLite 持久化、三类阅读阶段（foliate 文字书 / PDF.js / 散图图集）、翻页与目录列图已打通。
+- **当前阶段**：P0 可运行骨架。Tauri 2 壳 + React/Vite/TS 前端已可编译起窗；书库扫描入库、SQLite 持久化、阅读阶段（foliate 文字书 / PDF.js / 散图图集 / 漫画包 / TXT）、翻页与目录列图已打通；文件访问经受控白名单校验。
 - **版本**：0.1.0
 - **目标平台**：Windows / macOS / Linux。
 - **分发口径**：开源分发（MIT）。
@@ -23,6 +23,7 @@
 - 加密：PDF 打开密码（PDF.js 口令传入，错误重试）；加密 CBZ / ZIP 凭口令在后端按需解压、内存交付不落地；EPUB 标准字体去混淆由 foliate 内核覆盖。商业 / 私有 DRM 不破解，LCP 远期可选。
 - 元数据校对：后端按需查询 Open Library（优先）与 Google Books（兜底），候选交用户确认后回填标题 / 作者；在线封面下载存入本地缓存，不静默覆盖本地记录；不接入豆瓣与商业书目。
 - 包体：主包 gzip 约 62 KB；PDF.js 内核与 foliate 各书型模块按需分包，不随首屏加载。
+- 安全：文件 / 目录 / 压缩包命令仅放行书库已登记条目，拒绝目录穿越与未登记路径；解密正文经后端内存交付、不落地。
 
 ### 尚未接入（后续迭代）
 
@@ -79,18 +80,20 @@ src/                       前端（React 18 + Vite + TypeScript）
   main.tsx                 应用入口
   App.tsx                  视图切换与全局布局
   pages/                   书架页 / 阅读器页
-  stages/                  阅读阶段：foliate 文字书 / PDF / 散图图集
-  components/              通用组件（顶栏等）
-  lib/                     Tauri 调用封装、阅读器内核封装
-  types/                   共享类型定义
+  stages/                  阅读阶段：foliate 文字书 / PDF / 散图图集 / 漫画包 / TXT
+  components/              通用组件（顶栏 / 批注面板 / 元数据校对面板）
+  lib/                     Tauri 调用封装、阅读器内核封装、批注与元数据客户端
+  types/                   共享类型定义（书籍 / 批注 / 在线元数据）
   styles/                  全局样式与主题变量（明暗双色）
 src-tauri/
-  src/lib.rs               Tauri 入口、命令注册、状态管理
+  src/lib.rs               Tauri 入口、命令注册、状态管理与受控校验
   src/library.rs            目录扫描、格式识别、散图归集与列图
-  src/db.rs                SQLite 连接、迁移、书库读写
+  src/archive.rs            压缩包目录与条目读取（口令 / AES）
+  src/metadata.rs           在线书目检索与封面下载
+  src/db.rs                SQLite 连接、迁移、书库与批注读写
   src/main.rs              二进制入口
   capabilities/default.json 最小化权限声明
-  tauri.conf.json          应用配置（产品名 / 标识 / 窗口 / 打包）
+  tauri.conf.json           应用配置（产品名 / 标识 / 窗口 / 打包）
   Cargo.toml               Rust 依赖与 release 优化
 docs/                      方案与调研基线文档
 ```
