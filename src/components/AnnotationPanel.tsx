@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import type { Annotation, AnnotationAnchor, AnnotationKind } from "../types/annotation";
 import { deleteAnnotation, listAnnotations, upsertAnnotation } from "../lib/annotations";
+import { FOLIATE_SEARCH_PREFIX, type FoliateViewHandle } from "../lib/reader";
 
 interface AnnotationPanelProps {
   book: BookMeta;
   /** 当前阅读进度 0–1，用于书签锚点。 */
   currentFraction: number;
+  /** 文字书 view 句柄，用于删除高亮时即时移除 overlayer 绘制。 */
+  viewRef: React.MutableRefObject<FoliateViewHandle | null>;
 }
 
 const KIND_LABEL: Record<AnnotationKind, string> = {
@@ -30,7 +33,7 @@ function anchorText(anchor: string): string {
   return "当前位置";
 }
 
-export function AnnotationPanel({ book, currentFraction }: AnnotationPanelProps) {
+export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPanelProps) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [error, setError] = useState<string | null>(null);
   const currentFractionRef = useRef(currentFraction);
@@ -74,10 +77,25 @@ export function AnnotationPanel({ book, currentFraction }: AnnotationPanelProps)
     setAnnotations((prev) => prev.map((a) => (a.id === item.id ? { ...a, note } : a)));
   }, [book.id]);
 
-  const remove = useCallback(async (id: string) => {
-    await deleteAnnotation(id);
-    setAnnotations((prev) => prev.filter((a) => a.id !== id));
-  }, []);
+  const remove = useCallback(
+    async (item: Annotation) => {
+      await deleteAnnotation(item.id);
+      if (item.kind === "highlight") {
+        const anchor = anchorOf(item.anchor);
+        if (typeof anchor.loc === "string" && anchor.loc) {
+          try {
+            await viewRef.current?.deleteAnnotation({
+              value: FOLIATE_SEARCH_PREFIX + anchor.loc,
+            });
+          } catch {
+            // 高亮在其他章节尚未绘制时忽略，下次打开不再回显。
+          }
+        }
+      }
+      setAnnotations((prev) => prev.filter((a) => a.id !== item.id));
+    },
+    [viewRef],
+  );
 
   return (
     <aside className="anno-panel">
@@ -108,7 +126,7 @@ export function AnnotationPanel({ book, currentFraction }: AnnotationPanelProps)
                 type="button"
                 className="anno-remove"
                 aria-label="删除批注"
-                onClick={() => remove(item.id)}
+                onClick={() => remove(item)}
               >
                 删
               </button>

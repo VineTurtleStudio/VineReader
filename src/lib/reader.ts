@@ -28,6 +28,8 @@ export type FoliateViewHandle = HTMLElement & {
   renderer: { getContents(): FoliateContent[] };
   /** 按 CFI 锚点绘制/移除高亮；value 带 FOLIATE_SEARCH_PREFIX 走搜索 CFI。 */
   addAnnotation(annotation: { value: string }, remove?: boolean): Promise<unknown>;
+  /** 移除已绘制的高亮批注。 */
+  deleteAnnotation(annotation: { value: string }): Promise<unknown>;
   /** 由章节索引与 DOM Range 生成 EPUB CFI。 */
   getCFI(index: number, range: Range): string;
   book: {

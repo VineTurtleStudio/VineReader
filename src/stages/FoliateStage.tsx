@@ -27,9 +27,11 @@ interface FoliateStageProps {
   onCoverSaved?: (bookId: string, coverPath: string) => void;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
   onProgress?: (bookId: string, progress: number) => void;
+  /** 文字书 view 句柄就绪 / 释放时回调，便于外部联动移除高亮。 */
+  onViewReady?: (view: FoliateViewHandle | null) => void;
 }
 
-export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStageProps) {
+export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +44,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onViewReadyRef = useRef(onViewReady);
+  onViewReadyRef.current = onViewReady;
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +102,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
         if (cancelled) return;
         const view = mountFoliateView(container);
         viewRef.current = view;
+        onViewReadyRef.current?.(view);
 
         relocateHandler = (e: Event) => {
           const detail = (e as CustomEvent<{ fraction?: number }>).detail;
@@ -140,6 +145,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
       if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
       if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
       for (const { doc, handler } of docHandlers) doc.removeEventListener("mouseup", handler);
+      onViewReadyRef.current?.(null);
       container.replaceChildren();
       viewRef.current = null;
     };

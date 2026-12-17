@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { FoliateStage } from "../stages/FoliateStage";
+import type { FoliateViewHandle } from "../lib/reader";
 import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
 import { ArchiveStage } from "../stages/ArchiveStage";
@@ -28,6 +29,7 @@ export function ReaderPage({
 }: ReaderPageProps) {
   const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
+  const foliateViewRef = useRef<FoliateViewHandle | null>(null);
 
   const handleProgress = useCallback(
     (bookId: string, progress: number) => {
@@ -86,11 +88,18 @@ export function ReaderPage({
           ) : book.format === "txt" ? (
             <TxtStage book={book} onProgress={handleProgress} />
           ) : (
-            <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+            <FoliateStage
+              book={book}
+              onCoverSaved={onCoverSaved}
+              onProgress={handleProgress}
+              onViewReady={(v) => {
+                foliateViewRef.current = v;
+              }}
+            />
           )}
         </div>
         {panel === "annotations" && (
-          <AnnotationPanel book={book} currentFraction={fraction} />
+          <AnnotationPanel book={book} currentFraction={fraction} viewRef={foliateViewRef} />
         )}
         {panel === "metadata" && (
           <MetadataPanel book={book} onApplied={() => onMetadataApplied?.()} />
