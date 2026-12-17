@@ -181,6 +181,12 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
     onNavReady?.({
       prev: () => setIndex((i) => Math.max(0, i - 1)),
       next: () => setIndex((i) => Math.min(numPages - 1, i + 1)),
+      goToFraction: (frac) => {
+        if (numPages > 1) {
+          const target = Math.round(frac * (numPages - 1));
+          setIndex(Math.min(numPages - 1, Math.max(0, target)));
+        }
+      },
     });
     return () => onNavReady?.(null);
   }, [onNavReady, numPages]);

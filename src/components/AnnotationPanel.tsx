@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import type { Annotation, AnnotationAnchor, AnnotationKind } from "../types/annotation";
+import type { StageNav } from "../types/view";
 import { deleteAnnotation, listAnnotations, upsertAnnotation } from "../lib/annotations";
 import { FOLIATE_SEARCH_PREFIX, type FoliateViewHandle } from "../lib/reader";
 
@@ -10,6 +11,8 @@ interface AnnotationPanelProps {
   currentFraction: number;
   /** 文字书 view 句柄，用于删除高亮时即时移除 overlayer 绘制。 */
   viewRef: React.MutableRefObject<FoliateViewHandle | null>;
+  /** 阶段翻页 / 按比例定位命令，供 PDF / 图集书签跳转。 */
+  navRef: React.MutableRefObject<StageNav | null>;
 }
 
 const KIND_LABEL: Record<AnnotationKind, string> = {
@@ -33,7 +36,7 @@ function anchorText(anchor: string): string {
   return "当前位置";
 }
 
-export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPanelProps) {
+export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: AnnotationPanelProps) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [error, setError] = useState<string | null>(null);
   const currentFractionRef = useRef(currentFraction);
@@ -85,23 +88,26 @@ export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPa
     }
   }, [book.id]);
 
-  // 跳转到批注位置：文字书优先按 CFI 锚点，否则按全书进度比例。
+  // 跳转到批注位置：文字书优先按 CFI 锚点，否则按全书进度比例；PDF / 图集走阶段导航。
   const jumpTo = useCallback(
     async (item: Annotation) => {
       const anchor = anchorOf(item.anchor);
       const view = viewRef.current;
-      if (!view) return;
       try {
-        if (typeof anchor.loc === "string" && anchor.loc) {
+        if (view && typeof anchor.loc === "string" && anchor.loc) {
           await view.goTo(anchor.loc);
         } else if (typeof anchor.fraction === "number") {
-          await view.goToFraction(anchor.fraction);
+          if (view) {
+            await view.goToFraction(anchor.fraction);
+          } else {
+            navRef.current?.goToFraction?.(anchor.fraction);
+          }
         }
       } catch {
         // 锚点随版本失效时忽略，沿用当前位置。
       }
     },
-    [viewRef],
+    [viewRef, navRef],
   );
 
   const remove = useCallback(

@@ -149,6 +149,12 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     onNavReady?.({
       prev: () => setIndex((i) => Math.max(0, i - 1)),
       next: () => setIndex((i) => Math.min(images.length - 1, i + 1)),
+      goToFraction: (frac) => {
+        if (images.length > 1) {
+          const target = Math.round(frac * (images.length - 1));
+          setIndex(Math.min(images.length - 1, Math.max(0, target)));
+        }
+      },
     });
     return () => onNavReady?.(null);
   }, [onNavReady, images.length]);

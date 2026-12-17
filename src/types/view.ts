@@ -5,4 +5,6 @@ export type View = "shelf" | "reader";
 export interface StageNav {
   prev(): void;
   next(): void;
+  /** 按全书进度比例（0–1）定位到对应页；不支持的阶段可不提供。 */
+  goToFraction?(fraction: number): void;
 }

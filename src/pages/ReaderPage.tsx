@@ -152,7 +152,12 @@ export function ReaderPage({
           )}
         </div>
         {panel === "annotations" && (
-          <AnnotationPanel book={book} currentFraction={fraction} viewRef={foliateViewRef} />
+          <AnnotationPanel
+            book={book}
+            currentFraction={fraction}
+            viewRef={foliateViewRef}
+            navRef={navRef}
+          />
         )}
         {panel === "metadata" && (
           <MetadataPanel book={book} onApplied={() => onMetadataApplied?.()} />
