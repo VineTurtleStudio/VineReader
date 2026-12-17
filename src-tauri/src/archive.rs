@@ -235,3 +235,113 @@ fn read_7z_entry(
     check_entry_size(&buf)?;
     Ok(buf)
 }
+
+// ---- ComicInfo.xml 漫画元数据兜底 ----
+
+/// ComicInfo.xml（漫画元数据标准）解析出的轻量字段；未提供的标签为 `None`。
+/// `series` / `number` 暂只解析不落库，预留后续书架副标题展示。
+#[derive(Debug, Clone, Default)]
+#[allow(dead_code)]
+pub struct ComicMeta {
+    pub title: Option<String>,
+    pub writer: Option<String>,
+    pub series: Option<String>,
+    pub number: Option<String>,
+}
+
+/// ComicInfo.xml 在包内的常见文件名（小写比对）。
+const COMIC_INFO_NAME: &str = "comicinfo.xml";
+
+/// 按目标文件名（大小写不敏感）在容器内查找条目字节；未找到返回 `None`。
+fn read_named_entry(
+    path: &Path,
+    target: &str,
+    password: Option<&str>,
+) -> Result<Option<Vec<u8>>, String> {
+    match container_of(path) {
+        Container::Zip => {
+            let file = File::open(path).map_err(|e| e.to_string())?;
+            let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+            for i in 0..archive.len() {
+                let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+                if entry.name().to_lowercase() == target {
+                    let mut buf = Vec::new();
+                    entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                    return Ok(Some(buf));
+                }
+            }
+            Ok(None)
+        }
+        Container::Tar => {
+            let file = File::open(path).map_err(|e| e.to_string())?;
+            let mut archive = TarArchive::new(file);
+            for entry in archive.entries().map_err(|e| e.to_string())? {
+                let mut entry = entry.map_err(|e| e.to_string())?;
+                let entry_name = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+                if entry_name.to_lowercase() == target {
+                    let mut buf = Vec::new();
+                    entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                    return Ok(Some(buf));
+                }
+            }
+            Ok(None)
+        }
+        Container::SevenZ => {
+            let reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+            let found = reader
+                .archive()
+                .files
+                .iter()
+                .find(|e| !e.is_directory && e.name.to_lowercase() == target)
+                .map(|e| e.name.clone());
+            match found {
+                Some(name) => {
+                    let mut reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+                    let buf = reader.read_file(&name).map_err(map_7z_err)?;
+                    Ok(Some(buf))
+                }
+                None => Ok(None),
+            }
+        }
+        Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
+    }
+}
+
+/// 从 XML 文本中提取指定标签的文本内容；标签缺失 / 空内容返回 `None`。
+/// 仅覆盖 ComicInfo 常用实体转义，不做完整 XML 解析，避免为单个清单引入重型依赖。
+fn tag_text(xml: &str, tag: &str) -> Option<String> {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    let lower = xml.to_ascii_lowercase();
+    let oi = lower.find(&open.to_ascii_lowercase())?;
+    let after = &lower[oi + open.len()..];
+    let ci = after.find(&close.to_ascii_lowercase())?;
+    let raw = &xml[oi + open.len()..oi + open.len() + ci];
+    let text = raw
+        .trim()
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'");
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
+/// 读取并解析包内 ComicInfo.xml；无该清单时返回 `Ok(None)`。加密包未给口令时读取失败被忽略。
+pub fn read_comic_info(path: &Path) -> Result<Option<ComicMeta>, String> {
+    let Some(bytes) = read_named_entry(path, COMIC_INFO_NAME, None)? else {
+        return Ok(None);
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    let meta = ComicMeta {
+        title: tag_text(&text, "Title"),
+        writer: tag_text(&text, "Writer"),
+        series: tag_text(&text, "Series"),
+        number: tag_text(&text, "Number"),
+    };
+    Ok(Some(meta))
+}

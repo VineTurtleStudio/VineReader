@@ -61,6 +61,22 @@ fn ingest_entry(
             }
         }
     }
+
+    // 漫画压缩包：优先读取包内 ComicInfo.xml 作为标题 / 作者兜底；
+    // 已存在本地手动标题不被覆盖（入库指纹重关联仅刷新格式与路径）。
+    const COMIC_FORMATS: &[&str] = &["cbz", "cbt", "cb7", "cbr"];
+    if COMIC_FORMATS.contains(&entry.format.as_str()) {
+        let p = library::normalize_path(&entry.file_path);
+        if let Ok(Some(meta)) = archive::read_comic_info(&p) {
+            if let Some(title) = meta.title.filter(|t| !t.trim().is_empty()) {
+                entry.title = title;
+            }
+            if let Some(writer) = meta.writer.filter(|w| !w.trim().is_empty()) {
+                entry.author = writer;
+            }
+        }
+    }
+
     // 内容指纹：改名 / 移动后按指纹重关联，保留进度、封面与批注。
     let fp = if entry.format == "folder" {
         fingerprint::folder_fingerprint(&library::normalize_path(&entry.file_path))
