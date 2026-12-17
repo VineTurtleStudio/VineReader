@@ -4,6 +4,7 @@ import { SideBar } from "./components/SideBar";
 import type { View } from "./types/view";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
+import { SettingsPage } from "./pages/SettingsPage";
 import { call, isTauri } from "./lib/tauri";
 import { addPaths } from "./lib/books";
 import type { BookMeta } from "./types/book";
@@ -37,6 +38,12 @@ export default function App() {
       setTheme(next);
       return next;
     });
+  }, []);
+
+  /** 设置页直接选定主题模式并持久化。 */
+  const applyTheme = useCallback((mode: ThemeMode) => {
+    setThemeState(mode);
+    setTheme(mode);
   }, []);
 
   const refreshBooks = useCallback(async () => {
@@ -121,6 +128,8 @@ export default function App() {
       <main className="main-area">
         {view === "shelf" ? (
           <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
+        ) : view === "settings" ? (
+          <SettingsPage theme={theme} onThemeChange={applyTheme} />
         ) : (
           <ReaderPage
             book={currentBook}

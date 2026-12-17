@@ -46,8 +46,21 @@ function BookIcon() {
   );
 }
 
-function ThemeIcon({ mode }: { mode: ThemeMode }) {
-  if (mode === "light") {
+function SettingsIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+      <circle cx="10" cy="10" r="3" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M10 2.8l.7 1.6 1.9.4 1.3 1.5-.3 1.9 1.3 1.5-1.3 1.5.3 1.9-1.3 1.5-1.9.4L10 17.2l-.7-1.6-1.9-.4-1.3-1.5.3-1.9-1.3-1.5 1.3-1.5-.3-1.9 1.3-1.5 1.9-.4L10 2.8Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function ThemeIcon({ mode }: { mode: ThemeMode }) {  if (mode === "light") {
     return (
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
         <circle cx="10" cy="10" r="3.2" stroke="currentColor" strokeWidth="1.6" />
@@ -105,6 +118,7 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
   }> = [
     { key: "shelf", label: "书架", icon: <ShelfIcon /> },
     { key: "reader", label: "阅读器", icon: <BookIcon />, disabled: !hasBook },
+    { key: "settings", label: "设置", icon: <SettingsIcon /> },
   ];
 
   return (
