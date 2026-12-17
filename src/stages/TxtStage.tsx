@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
+import { getReadFontSize, getReadLineHeight } from "../lib/settings";
 
 interface TxtStageProps {
   book: BookMeta;
@@ -27,6 +28,8 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(BATCH);
+  const [fontSize] = useState(getReadFontSize);
+  const [lineHeight] = useState(getReadLineHeight);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const onProgressRef = useRef(onProgress);
@@ -83,8 +86,15 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
         </div>
       )}
       {!error && (
-        <div ref={scrollRef} className="txt-scroll" onScroll={handleScroll}>
-          <div className="txt-body">
+        <div
+          ref={scrollRef}
+          className="txt-scroll"
+          onScroll={handleScroll}
+        >
+          <div
+            className="txt-body"
+            style={{ fontSize: `${fontSize}px`, lineHeight }}
+          >
             {visible.map((line, i) => (
               <p key={i}>{line || " "}</p>
             ))}
