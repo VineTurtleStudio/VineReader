@@ -18,6 +18,7 @@ import {
 import { listAnnotations, upsertAnnotation } from "../lib/annotations";
 import type { AnnotationAnchor } from "../types/annotation";
 import type { StageNav } from "../types/view";
+import { FONT_SIZE_STEPS, getReadFontSize, setReadFontSize } from "../lib/settings";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
@@ -34,6 +35,15 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
+/** 把字号注入当前文字书样式；失败不阻断阅读。 */
+function applyFontSize(view: FoliateViewHandle, px: number): void {
+  try {
+    view.renderer?.setStyles?.(`body { font-size: ${px}px; }`);
+  } catch {
+    // 样式注入失败沿用内核默认字号。
+  }
+}
+
 export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNavReady }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
@@ -43,6 +53,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   const [tocHref, setTocHref] = useState("");
   const [fraction, setFraction] = useState(0);
   const [selection, setSelection] = useState<FoliateSelection | null>(null);
+  const [fontSize, setFontSize] = useState(getReadFontSize);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -51,6 +62,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   onViewReadyRef.current = onViewReady;
   const onNavReadyRef = useRef(onNavReady);
   onNavReadyRef.current = onNavReady;
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
 
   useEffect(() => {
     let cancelled = false;
@@ -131,6 +144,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
           const handler = () => setSelection(readFoliateSelection(view));
           doc.addEventListener("mouseup", handler);
           docHandlers.push({ doc, handler });
+          applyFontSize(view, fontSizeRef.current);
         };
         view.addEventListener("load", loadHandler);
 
@@ -161,6 +175,21 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
     };
   }, [book.filePath, book.id]);
 
+  // 字号档位变化时重新注入当前章节样式。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (view) applyFontSize(view, fontSize);
+  }, [fontSize]);
+
+  const stepFontSize = (dir: 1 | -1) => {
+    const current = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
+    const base = current < 0 ? 2 : current;
+    const nextIdx = Math.min(FONT_SIZE_STEPS.length - 1, Math.max(0, base + dir));
+    const px = FONT_SIZE_STEPS[nextIdx];
+    setFontSize(px);
+    setReadFontSize(px);
+  };
+
   const saveHighlight = async () => {
     const sel = selection;
     const view = viewRef.current;
@@ -181,6 +210,10 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   };
 
   const unsupported = !FOLIATE_FORMATS.has(book.format);
+
+  const sizeIndex = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
+  const isMinSize = sizeIndex <= 0;
+  const isMaxSize = sizeIndex >= FONT_SIZE_STEPS.length - 1;
 
   return (
     <div className="stage-wrap">
@@ -219,6 +252,27 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
               {meta?.title || book.title}
               {meta?.author ? ` · ${meta.author}` : book.author ? ` · ${book.author}` : ""}
             </span>
+            <div className="font-size-group" aria-label="字号调节">
+              <button
+                type="button"
+                className="nav-btn"
+                aria-label="减小字号"
+                disabled={isMinSize}
+                onClick={() => stepFontSize(-1)}
+              >
+                A-
+              </button>
+              <span className="font-size-value">{fontSize}</span>
+              <button
+                type="button"
+                className="nav-btn"
+                aria-label="增大字号"
+                disabled={isMaxSize}
+                onClick={() => stepFontSize(1)}
+              >
+                A+
+              </button>
+            </div>
             {toc.length > 0 && (
               <select
                 className="shelf-select"

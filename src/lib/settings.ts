@@ -4,6 +4,13 @@
  */
 
 const ONLINE_METADATA_KEY = "vinereader.online-metadata";
+const READ_FONT_SIZE_KEY = "vinereader.read-font-size";
+
+/** 文字书可选字号档位（px）。 */
+export const FONT_SIZE_STEPS = [14, 16, 18, 20, 22] as const;
+
+/** 默认字号（px）。 */
+const DEFAULT_FONT_SIZE = 18;
 
 /** 是否允许联网查询公开书目；不可读时默认开启。 */
 export function isOnlineMetadataEnabled(): boolean {
@@ -18,6 +25,26 @@ export function isOnlineMetadataEnabled(): boolean {
 export function setOnlineMetadataEnabled(enabled: boolean): void {
   try {
     localStorage.setItem(ONLINE_METADATA_KEY, enabled ? "on" : "off");
+  } catch {
+    // 存储不可用时不阻断阅读。
+  }
+}
+
+/** 读取文字书字号偏好；非法 / 缺失时回退默认档位。 */
+export function getReadFontSize(): number {
+  try {
+    const raw = Number(localStorage.getItem(READ_FONT_SIZE_KEY));
+    if (FONT_SIZE_STEPS.includes(raw as (typeof FONT_SIZE_STEPS)[number])) return raw;
+  } catch {
+    // 读取失败回退默认。
+  }
+  return DEFAULT_FONT_SIZE;
+}
+
+/** 持久化文字书字号偏好；不可写时静默忽略。 */
+export function setReadFontSize(px: number): void {
+  try {
+    localStorage.setItem(READ_FONT_SIZE_KEY, String(px));
   } catch {
     // 存储不可用时不阻断阅读。
   }
