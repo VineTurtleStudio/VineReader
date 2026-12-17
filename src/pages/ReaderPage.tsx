@@ -65,6 +65,12 @@ export function ReaderPage({
   const togglePanel = (next: Panel) =>
     setPanel((cur) => (cur === next ? "none" : next));
 
+  // 切换到另一本书时收起抽屉、重置进度显示，避免沿用上一本的面板状态。
+  useEffect(() => {
+    setPanel("none");
+    setFraction(0);
+  }, [book?.id]);
+
   if (!book) {
     return (
       <main className="page reader-page">

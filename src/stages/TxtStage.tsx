@@ -32,6 +32,7 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
   const [lineHeight] = useState(getReadLineHeight);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const restoredRef = useRef(false);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
 
@@ -41,8 +42,17 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
     call<number[]>("read_file_bytes", { path: book.filePath })
       .then((bytes) => {
         if (cancelled) return;
-        setText(decodeBytes(Uint8Array.from(bytes)));
-        setLoaded(BATCH);
+        const decoded = decodeBytes(Uint8Array.from(bytes));
+        setText(decoded);
+        // 重新打开时定位到上次读到的段落；先把批次加载到覆盖目标段落。
+        const saved = book.progress;
+        const total = decoded.split(/\r?\n/).length;
+        if (total > 1 && Number.isFinite(saved) && saved > 0.001) {
+          const target = Math.min(total - 1, Math.round(saved * (total - 1)));
+          setLoaded(Math.min(total, Math.ceil((target + 1) / BATCH) * BATCH));
+        } else {
+          setLoaded(BATCH);
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -51,6 +61,19 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
       cancelled = true;
     };
   }, [book.filePath]);
+
+  // 内容挂载后按已存滚动比例复位一次；后续滚动由用户交互驱动。
+  useEffect(() => {
+    if (restoredRef.current || !text) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const saved = book.progress;
+    if (Number.isFinite(saved) && saved > 0.001) {
+      const max = el.scrollHeight - el.clientHeight;
+      if (max > 0) el.scrollTop = saved * max;
+    }
+    restoredRef.current = true;
+  }, [text, loaded, book.progress]);
 
   // 滚动接近末尾时追加下一批段落；根容器为滚动区本身。
   useEffect(() => {
