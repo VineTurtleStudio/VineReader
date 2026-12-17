@@ -38,6 +38,13 @@ pub struct AnnotationInput {
     pub note: String,
 }
 
+/// 备份导入结果（合并：只补本地缺失的条目，不覆盖本地已有记录）。
+#[derive(Serialize, Debug, Clone)]
+pub struct ImportSummary {
+    pub books_added: usize,
+    pub annotations_added: usize,
+}
+
 fn now_secs() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -486,5 +493,160 @@ impl DbState {
             "books": books,
             "annotations": annotations,
         }))
+    }
+
+    /// 合并导入一份备份快照：本地已存在的书 / 批注按主键跳过，不覆盖本地进度、
+    /// 封面与批注；只补入本地缺失的记录。不改动任何源电子书文件。
+    pub fn import_dump(&self, dump: &serde_json::Value) -> Result<ImportSummary, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut books_added = 0usize;
+        let mut annotations_added = 0usize;
+
+        if let Some(books) = dump.get("books").and_then(|b| b.as_array()) {
+            for b in books {
+                let id = b.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                if id.is_empty() {
+                    continue;
+                }
+                let exists: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM books WHERE id = ?1",
+                        [&id],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if exists > 0 {
+                    continue;
+                }
+
+                let title = b
+                    .get("title")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let title = if title.trim().is_empty() { id.clone() } else { title };
+                let author = b
+                    .get("author")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let format = b
+                    .get("format")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("txt")
+                    .to_string();
+                let cover_path = b.get("cover_path").and_then(|x| x.as_str());
+                let file_path = b
+                    .get("file_path")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let progress = b
+                    .get("progress")
+                    .and_then(|x| x.as_f64())
+                    .unwrap_or(0.0)
+                    .clamp(0.0, 1.0);
+                let added_at = b.get("added_at").and_then(|x| x.as_i64()).unwrap_or(0);
+
+                conn.execute(
+                    r#"
+                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)
+                    "#,
+                    (
+                        &id,
+                        &title,
+                        &author,
+                        &format,
+                        cover_path,
+                        &file_path,
+                        progress,
+                        added_at,
+                    ),
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())?;
+                books_added += 1;
+            }
+        }
+
+        if let Some(annos) = dump.get("annotations").and_then(|a| a.as_array()) {
+            for a in annos {
+                let mut id = a
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if id.is_empty() {
+                    id = new_id();
+                }
+                let exists: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM annotations WHERE id = ?1",
+                        [&id],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if exists > 0 {
+                    continue;
+                }
+
+                let book_id = a
+                    .get("book_id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let kind = a
+                    .get("kind")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("note")
+                    .to_string();
+                let anchor = a
+                    .get("anchor")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("{}")
+                    .to_string();
+                let excerpt = a
+                    .get("excerpt")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let note = a
+                    .get("note")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let created_at = a.get("created_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                let updated_at = a
+                    .get("updated_at")
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(created_at);
+
+                conn.execute(
+                    r#"
+                    INSERT INTO annotations (id, book_id, kind, anchor, excerpt, note, created_at, updated_at)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                    "#,
+                    (
+                        &id,
+                        &book_id,
+                        &kind,
+                        &anchor,
+                        &excerpt,
+                        &note,
+                        created_at,
+                        updated_at,
+                    ),
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())?;
+                annotations_added += 1;
+            }
+        }
+
+        Ok(ImportSummary {
+            books_added,
+            annotations_added,
+        })
     }
 }

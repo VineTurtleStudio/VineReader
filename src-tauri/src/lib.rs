@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::Manager;
 
-use db::{Annotation, AnnotationInput, DbState};
+use db::{Annotation, AnnotationInput, DbState, ImportSummary};
 use library::BookEntry;
 use metadata::OnlineMeta;
 
@@ -252,6 +252,30 @@ fn export_library(
     Ok(p.to_string_lossy().into_owned())
 }
 
+/// 从备份 JSON 合并导入书库与批注：本地已有条目按主键跳过，不覆盖本地进度、
+/// 封面与批注；不改动任何源电子书文件。
+#[tauri::command]
+fn import_library(
+    state: tauri::State<'_, DbState>,
+    source_path: String,
+) -> Result<ImportSummary, String> {
+    if library::path_traverses(&source_path) {
+        return Err("导入路径非法：包含目录穿越".to_string());
+    }
+    let p = library::normalize_path(&source_path);
+    if !p.is_file() {
+        return Err("备份文件不存在或不可读".to_string());
+    }
+    let text = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    let dump: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| "备份文件不是有效 JSON".to_string())?;
+    let app = dump.get("app").and_then(|v| v.as_str()).unwrap_or("");
+    if app != "VineReader" {
+        return Err("备份文件不是 VineReader 导出".to_string());
+    }
+    state.import_dump(&dump)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -282,7 +306,8 @@ pub fn run() {
             read_archive_entry,
             lookup_metadata,
             apply_metadata,
-            export_library
+            export_library,
+            import_library
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

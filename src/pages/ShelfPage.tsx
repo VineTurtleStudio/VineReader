@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
-import { exportLibrary } from "../lib/backup";
+import { exportLibrary, importLibrary } from "../lib/backup";
 import { deleteBook } from "../lib/books";
 import {
   filterAndSort,
@@ -35,6 +35,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [group, setGroup] = useState<FormatGroup>("all");
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const pageRef = useRef<HTMLElement>(null);
@@ -83,6 +84,37 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setExporting(false);
+    }
+  };
+
+  const importBackup = async () => {
+    if (!isTauri()) {
+      setError("浏览器预览模式不可导入备份，请用桌面端启动。");
+      return;
+    }
+    setImporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const source = await open({
+        multiple: false,
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof source === "string") {
+        const summary = await importLibrary(source);
+        await onRefresh();
+        if (summary.booksAdded === 0 && summary.annotationsAdded === 0) {
+          setNotice("备份中的书与批注本地均已存在，未新增内容。");
+        } else {
+          setNotice(
+            `导入完成：新增 ${summary.booksAdded} 本书、${summary.annotationsAdded} 条批注。`,
+          );
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -173,6 +205,14 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="nav-btn"
+          onClick={importBackup}
+          disabled={importing}
+        >
+          {importing ? "导入中…" : "导入备份"}
+        </button>
         <button
           type="button"
           className="nav-btn"
