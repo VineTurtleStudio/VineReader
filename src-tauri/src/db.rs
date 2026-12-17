@@ -199,7 +199,11 @@ impl DbState {
 
     /// 回写阅读进度（0–1，越界收敛）；进度只存本地库，不回写源文件。
     pub fn set_progress(&self, book_id: &str, progress: f64) -> Result<(), String> {
-        let progress = progress.clamp(0.0, 1.0);
+        let progress = if progress.is_finite() {
+            progress.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         conn.execute(
             "UPDATE books SET progress = ?2 WHERE id = ?1",
