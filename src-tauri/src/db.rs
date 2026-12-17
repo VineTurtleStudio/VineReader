@@ -16,6 +16,7 @@ use crate::library::BookEntry;
 /// 锚点以 JSON 字符串存放（位置、页码、片段等），具体结构随阅读内核而定。
 /// 批注只存本地库，不回写源电子书文件。
 #[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
 pub struct Annotation {
     pub id: String,
     pub book_id: String,
@@ -40,6 +41,7 @@ pub struct AnnotationInput {
 
 /// 备份导入结果（合并：只补本地缺失的条目，不覆盖本地已有记录）。
 #[derive(Serialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
 pub struct ImportSummary {
     pub books_added: usize,
     pub annotations_added: usize,
