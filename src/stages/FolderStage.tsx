@@ -7,6 +7,14 @@ import type { BookMeta } from "../types/book";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
 import { useImageZoom } from "../lib/useImageZoom";
+import {
+  COMIC_LAYOUT_LABEL,
+  getComicLayout,
+  setComicLayout,
+  type ComicLayout,
+} from "../lib/settings";
+
+const COMIC_LAYOUTS: ComicLayout[] = ["single", "double", "scroll"];
 
 interface FolderStageProps {
   book: BookMeta;
@@ -39,9 +47,11 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [listing, setListing] = useState(true);
-  const [spread, setSpread] = useState(false);
+  const [layout, setLayout] = useState<ComicLayout>(getComicLayout);
   /** 缓存命中后触发重渲染的内部计数。 */
   const [, setTick] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
   const urlCache = useRef(new Map<string, string>());
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
@@ -83,11 +93,21 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     };
   }, [book.filePath]);
 
-  /** 并排模式下显示当前页与下一页；单页只显示当前页。 */
-  const visible = spread
-    ? [index, index + 1].filter((i) => i >= 0 && i < images.length)
-    : [index].filter((i) => i >= 0 && i < images.length);
-  const step = spread ? 2 : 1;
+  /** 单页显示当前页；双页并排显示当前页与下一页；纵向滚动按当前页前后窗口按需加载。 */
+  const visible =
+    layout === "scroll"
+      ? [index - 1, index, index + 1, index + 2].filter((i) => i >= 0 && i < images.length)
+      : layout === "double"
+        ? [index, index + 1].filter((i) => i >= 0 && i < images.length)
+        : [index].filter((i) => i >= 0 && i < images.length);
+  const step = layout === "double" ? 2 : 1;
+
+  // 设置页修改漫画 / 图集显示方式后即时切换。
+  useEffect(() => {
+    const onPreferenceChanged = () => setLayout(getComicLayout());
+    window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
+    return () => window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
+  }, []);
 
   // 按需加载可见页图片并缓存 blob URL
   useEffect(() => {
@@ -114,13 +134,14 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [images, index, spread]);
+  }, [images, index, layout]);
 
-  // 离屏回收：仅保留可见页 ±1 窗口，超出的 blob URL 释放。
+  // 离屏回收：滚动画布保留当前页 ±4 窗口，翻页模式保留可见页附近；超出的 blob URL 释放。
   useEffect(() => {
     if (images.length === 0) return;
+    const reach = layout === "scroll" ? 4 : 2;
     const keep = new Set(
-      [index - 1, index, index + 1, index + 2].filter(
+      [index - reach, index - 1, index, index + 1, index + reach].filter(
         (i) => i >= 0 && i < images.length,
       ),
     );
@@ -132,7 +153,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
         urls.delete(path);
       }
     }
-  }, [images, index]);
+  }, [images, index, layout]);
 
   // 后台预取相邻页，命中缓存后翻页无需再等待；失败不阻断当前页。
   useEffect(() => {
@@ -178,8 +199,59 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     onProgressRef.current?.(book.id, (index + 1) / images.length);
   }, [images.length, index, book.id]);
 
-  const prev = () => setIndex((i) => Math.max(0, i - step));
-  const next = () => setIndex((i) => Math.min(images.length - 1, i + step));
+  // 纵向滚动模式下，根据视口中线所在页同步当前页码，驱动按需加载与进度回写。
+  const handleScroll = () => {
+    if (layout !== "scroll" || scrollRafRef.current !== null) return;
+    scrollRafRef.current = window.requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      const el = scrollRef.current;
+      if (!el) return;
+      const mid = el.scrollTop + el.clientHeight / 2;
+      const items = el.querySelectorAll<HTMLElement>("[data-page-index]");
+      let current = index;
+      for (const item of items) {
+        if (mid >= item.offsetTop && mid < item.offsetTop + item.offsetHeight) {
+          current = Number(item.dataset.pageIndex);
+          break;
+        }
+      }
+      setIndex((prev) => (prev === current ? prev : current));
+    });
+  };
+
+  // 切换到纵向滚动时定位到当前页所在位置。
+  useEffect(() => {
+    if (layout !== "scroll") return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const target = el.querySelector<HTMLElement>(`[data-page-index="${index}"]`);
+    if (target) el.scrollTop = Math.max(0, target.offsetTop);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layout, images.length]);
+
+  useEffect(
+    () => () => {
+      if (scrollRafRef.current !== null) window.cancelAnimationFrame(scrollRafRef.current);
+    },
+    [],
+  );
+
+  const prev = () => {
+    if (layout === "scroll") {
+      const el = scrollRef.current;
+      if (el) el.scrollBy({ top: -el.clientHeight * 0.9, behavior: "smooth" });
+      return;
+    }
+    setIndex((i) => Math.max(0, i - step));
+  };
+  const next = () => {
+    if (layout === "scroll") {
+      const el = scrollRef.current;
+      if (el) el.scrollBy({ top: el.clientHeight * 0.9, behavior: "smooth" });
+      return;
+    }
+    setIndex((i) => Math.min(images.length - 1, i + step));
+  };
 
   // 注册翻页命令供键盘左右翻页调用。
   useEffect(() => {
@@ -187,15 +259,28 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       prev,
       next,
       goToFraction: (frac) => {
+        if (layout === "scroll") {
+          const el = scrollRef.current;
+          if (!el) return;
+          const max = el.scrollHeight - el.clientHeight;
+          if (max > 0) el.scrollTop = frac * max;
+          return;
+        }
         if (images.length > 1) {
-          const target = Math.round(frac * (images.length - 1));
+          const raw = Math.round(frac * (images.length - 1));
+          const target = step === 2 ? Math.floor(raw / 2) * 2 : raw;
           setIndex(Math.min(images.length - 1, Math.max(0, target)));
         }
       },
     });
     return () => onNavReady?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onNavReady, images.length, step]);
+  }, [onNavReady, images.length, step, layout]);
+
+  const changeLayout = (nextLayout: ComicLayout) => {
+    setLayout(nextLayout);
+    setComicLayout(nextLayout);
+  };
 
   return (
     <div className="stage-wrap">
@@ -213,26 +298,47 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       )}
       {!error && !listing && images.length > 0 && (
         <>
-          <div className={`stage-canvas${spread ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
-            {visible.map((i) => {
-              const path = images[i];
-              const url = urlCache.current.get(path);
-              return url ? (
-                <img
-                  key={path}
-                  src={url}
-                  alt={`第 ${i + 1} 页`}
-                  draggable={false}
-                  onLoad={onLoad}
-                  style={imgStyle}
-                />
-              ) : (
-                <div className="stage-empty" key={path}>
-                  加载中…
-                </div>
-              );
-            })}
-          </div>
+          {layout === "scroll" ? (
+            <div
+              ref={scrollRef}
+              className="stage-canvas stage-canvas--scroll"
+              onScroll={handleScroll}
+            >
+              {images.map((path, i) => {
+                const url = urlCache.current.get(path);
+                return (
+                  <div key={path} className="comic-scroll-item" data-page-index={i}>
+                    {url ? (
+                      <img src={url} alt={`第 ${i + 1} 页`} draggable={false} />
+                    ) : (
+                      <span>第 {i + 1} 页加载中…</span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
+              {visible.map((i) => {
+                const path = images[i];
+                const url = urlCache.current.get(path);
+                return url ? (
+                  <img
+                    key={path}
+                    src={url}
+                    alt={`第 ${i + 1} 页`}
+                    draggable={false}
+                    onLoad={onLoad}
+                    style={imgStyle}
+                  />
+                ) : (
+                  <div className="stage-empty" key={path}>
+                    加载中…
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="stage-nav">
             <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
               ← 上一页
@@ -240,7 +346,24 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
             <span className="stage-meta">
               {book.title} · {index + 1} / {images.length}
             </span>
-            <div className="font-size-group" aria-label="图像缩放">
+            <select
+              className="shelf-select tool-select tool-select--layout"
+              value={layout}
+              aria-label="显示方式"
+              title="显示方式"
+              onChange={(e) => changeLayout(e.target.value as ComicLayout)}
+            >
+              {COMIC_LAYOUTS.map((value) => (
+                <option key={value} value={value}>
+                  {COMIC_LAYOUT_LABEL[value]}
+                </option>
+              ))}
+            </select>
+            <div
+              className="font-size-group"
+              aria-label="图像缩放"
+              style={layout === "scroll" ? { opacity: 0.4, pointerEvents: "none" } : undefined}
+            >
               <button type="button" className="nav-btn" aria-label="缩小" onClick={zoomOut}>
                 －
               </button>
@@ -257,16 +380,8 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
             <button
               type="button"
               className="nav-btn"
-              aria-pressed={spread}
-              onClick={() => setSpread((s) => !s)}
-            >
-              {spread ? "单页" : "双页"}
-            </button>
-            <button
-              type="button"
-              className="nav-btn"
               onClick={next}
-              disabled={index === images.length - 1}
+              disabled={index >= images.length - 1}
             >
               下一页 →
             </button>

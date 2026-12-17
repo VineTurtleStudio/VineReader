@@ -4,12 +4,22 @@ import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
 import { reportOpenFailure } from "../lib/diagnostics";
 import { StageError } from "../components/StageError";
-import { getReadFontSize, getReadLineHeight } from "../lib/settings";
+import {
+  TXT_LAYOUT_LABEL,
+  getReadFontSize,
+  getReadLineHeight,
+  getTxtLayout,
+  setTxtLayout,
+  type TxtLayout,
+} from "../lib/settings";
+import type { StageNav } from "../types/view";
 
 interface TxtStageProps {
   book: BookMeta;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
   onProgress?: (bookId: string, progress: number) => void;
+  /** 注册翻页命令，供键盘左右翻页调用。 */
+  onNavReady?: (nav: StageNav | null) => void;
 }
 
 /** 解码文本字节：优先 UTF-8；出现替换符时回退 GBK（兼容旧中文 TXT）。 */
@@ -26,25 +36,41 @@ function decodeBytes(bytes: Uint8Array): string {
 
 /** 首批与每批渲染的段落数；长文分批追加，避免一次性挂载海量节点。 */
 const BATCH = 60;
+/** 翻页排版时正文区的左右内边距之和（与 CSS 保持一致），用于计算单页列宽。 */
+const TXT_PAGE_PAD_H = 80;
+const TXT_LAYOUTS: TxtLayout[] = ["paged", "scroll"];
 
-export function TxtStage({ book, onProgress }: TxtStageProps) {
+export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(BATCH);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [layout, setLayout] = useState<TxtLayout>(getTxtLayout);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [page, setPage] = useState(0);
+  const [pages, setPages] = useState(1);
+  const [percent, setPercent] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const restoredRef = useRef(false);
+  const fractionRef = useRef(0);
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
+  const totalRef = useRef(0);
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onNavRef = useRef(onNavReady);
+  onNavRef.current = onNavReady;
 
-  // 设置页修改字号 / 行距后，重读本地偏好实时重排，无需重新进入文本。
+  // 设置页修改字号 / 行距 / 显示方式后，重读本地偏好实时重排，无需重新进入文本。
   useEffect(() => {
     const onPreferenceChanged = () => {
       setFontSize(getReadFontSize());
       setLineHeight(getReadLineHeight());
+      setLayout(getTxtLayout());
     };
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
     return () =>
@@ -58,16 +84,17 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
     call<unknown>("read_file_bytes", { path: book.filePath })
       .then((raw) => {
         if (cancelled) return;
-        restoredRef.current = false;
         const decoded = decodeBytes(bytesToUint8(raw));
         setText(decoded);
         setLoading(false);
-        // 重新打开时定位到上次读到的段落；先把批次加载到覆盖目标段落。
-        const saved = book.progress;
         const total = decoded.split(/\r?\n/).length;
+        totalRef.current = total;
+        const saved = book.progress;
+        fractionRef.current = Number.isFinite(saved) && saved > 0.001 ? saved : 0;
+        // 重新打开时定位到上次读到的段落；先把批次加载到覆盖目标段落。
         if (total > 1 && Number.isFinite(saved) && saved > 0.001) {
           const target = Math.min(total - 1, Math.round(saved * (total - 1)));
-          setLoaded(Math.min(total, Math.ceil((target + 1) / BATCH) * BATCH));
+          setLoaded(Math.min(total, Math.max(BATCH, Math.ceil((target + 1) / BATCH) * BATCH)));
         } else {
           setLoaded(BATCH);
         }
@@ -91,23 +118,58 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
     };
   }, [book.filePath]);
 
-  // 内容挂载后按已存滚动比例复位一次；后续滚动由用户交互驱动。
+  const ready = !error && !loading;
+
+  // 监听正文容器尺寸：翻页列宽与窗口宽度绑定，窗口缩放后重排。
   useEffect(() => {
-    if (restoredRef.current || !text) return;
+    const el = scrollRef.current;
+    if (!el || !ready) return;
+    const update = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
+
+  /** 当前布局下单页正文的列宽（px）。 */
+  const pageWidth = () => Math.max(240, size.w - TXT_PAGE_PAD_H);
+
+  /**
+   * 根据滚动容器当前尺寸估算翻页总页数与当前页码。
+   * 多列布局每页内容宽 = 容器宽 − 左右内边距，列间距 = 左右内边距之和，
+   * 因此相邻两页起点间距（翻页步长 stride）恰好等于容器宽度，下一页不会露出边缘。
+   */
+  const measurePaged = (el: HTMLDivElement) => {
+    const stride = Math.max(240, size.w);
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const count = Math.max(1, Math.round(max / stride) + 1);
+    const cur = Math.min(count - 1, Math.max(0, Math.round(el.scrollLeft / stride)));
+    return { count, cur, stride };
+  };
+
+  // 按当前进度比例恢复位置：首次打开、切换显示方式、字号 / 行距重排、窗口缩放后都尽量回到原处。
+  useEffect(() => {
+    if (!ready || !text || size.w === 0) return;
     const el = scrollRef.current;
     if (!el) return;
-    const saved = book.progress;
-    if (Number.isFinite(saved) && saved > 0.001) {
-      const max = el.scrollHeight - el.clientHeight;
-      if (max > 0) el.scrollTop = saved * max;
+    const frac = Math.min(1, Math.max(0, fractionRef.current));
+    if (layout === "paged") {
+      const max = Math.max(0, el.scrollWidth - el.clientWidth);
+      el.scrollLeft = frac * max;
+    } else {
+      const max = Math.max(0, el.scrollHeight - el.clientHeight);
+      el.scrollTop = frac * max;
     }
-    restoredRef.current = true;
-  }, [text, loaded, book.progress]);
+  }, [ready, text, layout, size.w, size.h, fontSize, lineHeight, loaded === BATCH]);
 
-  // 滚动接近末尾时追加下一批段落；根容器为滚动区本身。
+  // 滚动接近末尾时追加下一批段落；根容器为滚动区本身（仅连续滚动模式使用哨兵）。
   useEffect(() => {
     const sentinel = sentinelRef.current;
-    if (!sentinel) return;
+    if (!sentinel || layout !== "scroll") return;
     const io = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) setLoaded((n) => n + BATCH);
@@ -116,19 +178,104 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
     );
     io.observe(sentinel);
     return () => io.disconnect();
-  }, [loaded]);
+  }, [loaded, layout]);
+
+  // 翻页模式下页面很少时自动追加下一批，直到形成可翻的多页或加载完毕。
+  useEffect(() => {
+    if (!ready || !text || layout !== "paged" || size.w === 0) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const { count } = measurePaged(el);
+    if (count <= 2 && loadedRef.current < totalRef.current) {
+      setLoaded((n) => Math.min(totalRef.current || n + BATCH, n + BATCH));
+    }
+  }, [ready, text, layout, size.w, loaded]);
+
+  // 翻页排版完成后主动同步页码 / 总页数（不依赖用户滚动触发）；
+// 字体加载 / 重排可能延后改变总列数，补一次延迟测量。
+  useEffect(() => {
+    if (!ready || !text || layout !== "paged" || size.w === 0) return;
+    const raf = window.requestAnimationFrame(() => handleScroll());
+    const timer = window.setTimeout(() => handleScroll(), 350);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, text, layout, size.w, size.h, fontSize, lineHeight, loaded]);
 
   const handleScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    const max = el.scrollHeight - el.clientHeight;
-    const fraction = max > 0 ? el.scrollTop / max : 1;
-    onProgressRef.current?.(book.id, fraction);
+    if (layoutRef.current === "paged") {
+      const { count, cur } = measurePaged(el);
+      setPages(count);
+      setPage(cur);
+      const frac = count > 1 ? cur / (count - 1) : 1;
+      fractionRef.current = frac;
+      onProgressRef.current?.(book.id, frac);
+      if (count - cur <= 2 && loadedRef.current < totalRef.current) {
+        setLoaded((n) => Math.min(totalRef.current || n + BATCH, n + BATCH));
+      }
+    } else {
+      const max = el.scrollHeight - el.clientHeight;
+      const frac = max > 0 ? el.scrollTop / max : 1;
+      fractionRef.current = frac;
+      setPercent(Math.round(frac * 100));
+      onProgressRef.current?.(book.id, frac);
+    }
+  };
+
+  const prev = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (layoutRef.current === "paged") {
+      const { stride, cur } = measurePaged(el);
+      el.scrollLeft = Math.max(0, cur - 1) * stride;
+    } else {
+      el.scrollBy({ top: -el.clientHeight * 0.9, behavior: "smooth" });
+    }
+  };
+  const next = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    if (layoutRef.current === "paged") {
+      const { stride, cur, count } = measurePaged(el);
+      el.scrollLeft = Math.min(count - 1, cur + 1) * stride;
+    } else {
+      el.scrollBy({ top: el.clientHeight * 0.9, behavior: "smooth" });
+    }
+  };
+
+  // 注册翻页命令供键盘左右翻页调用。
+  useEffect(() => {
+    onNavRef.current?.({
+      prev: () => prev(),
+      next: () => next(),
+      goToFraction: (frac) => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const f = Math.min(1, Math.max(0, frac));
+        if (layoutRef.current === "paged") {
+          el.scrollLeft = f * Math.max(0, el.scrollWidth - el.clientWidth);
+        } else {
+          el.scrollTop = f * Math.max(0, el.scrollHeight - el.clientHeight);
+        }
+      },
+    });
+    return () => onNavRef.current?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, text, size.w]);
+
+  const changeLayout = (nextLayout: TxtLayout) => {
+    setLayout(nextLayout);
+    setTxtLayout(nextLayout);
   };
 
   const paragraphs = text.split(/\r?\n/);
   const visible = paragraphs.slice(0, loaded);
   const hasMore = loaded < paragraphs.length;
+  const paged = layout === "paged";
 
   return (
     <div className="stage-wrap">
@@ -141,22 +288,52 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
         />
       )}
       {!error && loading && <div className="stage-empty">正在打开文本…</div>}
-      {!error && !loading && (
-        <div
-          ref={scrollRef}
-          className="txt-scroll"
-          onScroll={handleScroll}
-        >
+      {ready && (
+        <>
           <div
-            className="txt-body"
-            style={{ fontSize: `${fontSize}px`, lineHeight }}
+            ref={scrollRef}
+            className={`txt-scroll${paged ? " txt-scroll--paged" : ""}`}
+            onScroll={handleScroll}
           >
-            {visible.map((line, i) => (
-              <p key={i}>{line || " "}</p>
-            ))}
-            {hasMore && <div ref={sentinelRef} aria-hidden="true" />}
+            <div
+              className={`txt-body${paged ? " txt-body--paged" : ""}`}
+              style={{
+                fontSize: `${fontSize}px`,
+                lineHeight,
+                ...(paged && size.w > 0 ? { columnWidth: `${pageWidth()}px` } : {}),
+              }}
+            >
+              {visible.map((line, i) => (
+                <p key={i}>{line || " "}</p>
+              ))}
+              {hasMore && !paged && <div ref={sentinelRef} aria-hidden="true" />}
+            </div>
           </div>
-        </div>
+          <div className="stage-nav">
+            <button type="button" className="nav-btn" onClick={prev} disabled={paged && page === 0}>
+              ← 上一页
+            </button>
+            <span className="stage-meta">
+              {book.title} · {paged ? `${page + 1} / ${pages}` : `${percent}%`}
+            </span>
+            <select
+              className="shelf-select tool-select tool-select--layout"
+              value={layout}
+              aria-label="显示方式"
+              title="显示方式"
+              onChange={(e) => changeLayout(e.target.value as TxtLayout)}
+            >
+              {TXT_LAYOUTS.map((value) => (
+                <option key={value} value={value}>
+                  {TXT_LAYOUT_LABEL[value]}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="nav-btn" onClick={next}>
+              下一页 →
+            </button>
+          </div>
+        </>
       )}
     </div>
   );

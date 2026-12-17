@@ -34,10 +34,13 @@ export function ReaderPage({
 }: ReaderPageProps) {
   const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
+  /** 拖动进度条时的临时进度（0–1）；松开后再真正跳转。 */
+  const [scrub, setScrub] = useState<number | null>(null);
   const foliateViewRef = useRef<FoliateViewHandle | null>(null);
   const navRef = useRef<StageNav | null>(null);
 
-  // 键盘左右翻页；焦点在输入框 / 文本域内时不拦截，避免打断批注输入。
+  // 键盘翻页：方向键、PageUp/PageDown、空格 / Shift+空格；
+  // Home / End 跳到书首 / 书尾。焦点在输入控件或按钮上时不拦截，避免打断输入与按钮激活。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target;
@@ -48,17 +51,32 @@ export function ReaderPage({
       ) {
         return;
       }
-      if (e.key === "ArrowLeft") {
+      const isSpace = e.key === " ";
+      if (isSpace && target instanceof HTMLButtonElement) return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === "ArrowLeft" || e.key === "PageUp" || (isSpace && e.shiftKey)) {
         e.preventDefault();
         navRef.current?.prev();
-      } else if (e.key === "ArrowRight") {
+      } else if (e.key === "ArrowRight" || e.key === "PageDown" || (isSpace && !e.shiftKey)) {
         e.preventDefault();
         navRef.current?.next();
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        navRef.current?.goToFraction?.(0);
+      } else if (e.key === "End") {
+        e.preventDefault();
+        navRef.current?.goToFraction?.(1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  const commitScrub = () => {
+    if (scrub === null) return;
+    navRef.current?.goToFraction?.(scrub);
+    setScrub(null);
+  };
 
   const handleProgress = useCallback(
     (bookId: string, progress: number) => {
@@ -75,6 +93,7 @@ export function ReaderPage({
   useEffect(() => {
     setPanel("none");
     setFraction(0);
+    setScrub(null);
   }, [book?.id]);
 
   if (!book) {
@@ -93,7 +112,7 @@ export function ReaderPage({
         </button>
         <span className="reader-title">{book.title}</span>
         <span className="reader-progress" aria-label="阅读进度">
-          {Math.round(fraction * 100)}%
+          {Math.round((scrub ?? fraction) * 100)}%
         </span>
         <button
           type="button"
@@ -111,6 +130,21 @@ export function ReaderPage({
         >
           校对
         </button>
+      </div>
+      <div className="reader-progressbar">
+        <input
+          type="range"
+          min={0}
+          max={1000}
+          step={1}
+          value={Math.round((scrub ?? fraction) * 1000)}
+          aria-label="阅读进度条"
+          title="拖动跳转到对应进度"
+          onChange={(e) => setScrub(Number(e.target.value) / 1000)}
+          onPointerUp={commitScrub}
+          onKeyUp={commitScrub}
+          onBlur={commitScrub}
+        />
       </div>
       <div className="reader-body">
         <div className="reader-stage">
@@ -144,7 +178,13 @@ export function ReaderPage({
               }}
             />
           ) : book.format === "txt" ? (
-            <TxtStage book={book} onProgress={handleProgress} />
+            <TxtStage
+              book={book}
+              onProgress={handleProgress}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
+            />
           ) : (
             <FoliateStage
               book={book}

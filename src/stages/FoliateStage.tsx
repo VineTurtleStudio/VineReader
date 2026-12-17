@@ -25,12 +25,16 @@ import type { StageNav } from "../types/view";
 import {
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
+  TEXT_LAYOUT_LABEL,
   getReadFontSize,
   getReadLineHeight,
+  getTextLayout,
   resolveTheme,
   setReadFontSize,
   setReadLineHeight,
+  setTextLayout,
   type ResolvedTheme,
+  type TextLayout,
   type ThemeMode,
 } from "../lib/settings";
 
@@ -57,6 +61,43 @@ const PAGE_PALETTE: Record<ResolvedTheme, { bg: string; fg: string; link: string
   dark: { bg: "#1c1a17", fg: "#ece6da", link: "#8fbf8e" },
   contrast: { bg: "#ffffff", fg: "#000000", link: "#005a9c" },
 };
+
+/** 文字书显示方式选项（底栏与设置页共用顺序）。 */
+const TEXT_LAYOUTS: TextLayout[] = ["single", "spread", "scroll"];
+
+/**
+ * 把显示方式写入 foliate 分页元素：单栏翻页 = 分页流 + 最多 1 栏；双栏翻页 = 最多 2 栏（宽屏并排）；
+ * 连续滚动 = flow="scrolled"。属性未变化时不重复写入，避免触发多余的整章重排。
+ */
+function applyTextLayout(view: FoliateViewHandle, layout: TextLayout): void {
+  try {
+    const renderer = view.renderer;
+    if (!renderer || typeof renderer.setAttribute !== "function") return;
+    if (layout === "scroll") {
+      if (renderer.getAttribute("flow") !== "scrolled") renderer.setAttribute("flow", "scrolled");
+      if (renderer.getAttribute("max-inline-size") !== null) {
+        renderer.removeAttribute("max-inline-size");
+      }
+    } else {
+      if (renderer.getAttribute("flow") === "scrolled") renderer.removeAttribute("flow");
+      const cols = layout === "spread" ? "2" : "1";
+      if (renderer.getAttribute("max-column-count") !== cols) {
+        renderer.setAttribute("max-column-count", cols);
+      }
+      // 双栏时把单栏最大宽度收窄到 600px：常见窗口宽度下两栏才能并排放下，
+      // 单栏则移除覆盖，恢复内核默认的 720px 舒适行宽。
+      if (layout === "spread") {
+        if (renderer.getAttribute("max-inline-size") !== "600px") {
+          renderer.setAttribute("max-inline-size", "600px");
+        }
+      } else if (renderer.getAttribute("max-inline-size") !== null) {
+        renderer.removeAttribute("max-inline-size");
+      }
+    }
+  } catch {
+    // 属性切换失败保留当前显示方式，不阻断阅读。
+  }
+}
 
 /** 把字号 / 行距 / 正文配色注入当前文字书样式；失败不阻断阅读。 */
 function applyTypography(
@@ -100,6 +141,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const [selection, setSelection] = useState<FoliateSelection | null>(null);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [layout, setLayout] = useState<TextLayout>(getTextLayout);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<FoliateSearchHit[]>([]);
@@ -117,16 +159,21 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   fontSizeRef.current = fontSize;
   const lineHeightRef = useRef(lineHeight);
   lineHeightRef.current = lineHeight;
+  const layoutRef = useRef(layout);
+  layoutRef.current = layout;
+  const fractionRef = useRef(fraction);
+  fractionRef.current = fraction;
   const resolved = resolveTheme(theme);
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
   const searchingRef = useRef(false);
 
-  // 设置页修改字号 / 行距后，重读本地偏好并触发下方重排 effect，无需重新进入书籍。
+  // 设置页修改字号 / 行距 / 显示方式后，重读本地偏好并触发下方重排 effect，无需重新进入书籍。
   useEffect(() => {
     const onPreferenceChanged = () => {
       setFontSize(getReadFontSize());
       setLineHeight(getReadLineHeight());
+      setLayout(getTextLayout());
     };
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
     return () =>
@@ -193,6 +240,9 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         onNavReadyRef.current?.({
           prev: () => viewRef.current?.goLeft(),
           next: () => viewRef.current?.goRight(),
+          goToFraction: (frac) => {
+            void viewRef.current?.goToFraction(Math.min(1, Math.max(0, frac)))?.catch?.(() => {});
+          },
         });
 
         relocateHandler = (e: Event) => {
@@ -227,6 +277,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
 
         await view.open(file);
         if (cancelled) return;
+        // 先写入显示方式（默认单栏翻页），再定位到上次阅读位置。
+        applyTextLayout(view, layoutRef.current);
 
         // 重新打开时回到上次阅读位置；进度为 0 / 无效 / 接近末尾时从首页开始。
         // foliate 的 open() 只完成装载，必须再导航一次才会真正渲染出首屏内容。
@@ -294,6 +346,25 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
     const view = viewRef.current;
     if (view) applyTypography(view, fontSize, lineHeight, resolved);
   }, [fontSize, lineHeight, resolved]);
+
+  // 显示方式变化时切换分页属性；切换后重排并尽量回到切换前的阅读进度。
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const keep = fractionRef.current;
+    applyTextLayout(view, layout);
+    if (keep > 0.001 && keep < 0.999) {
+      const timer = window.setTimeout(() => {
+        if (viewRef.current !== view) return;
+        try {
+          void Promise.resolve(view.goToFraction(keep)).catch(() => {});
+        } catch {
+          // 锚点失效时停留在内核重排后的位置。
+        }
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [layout]);
 
   const stepFontSize = (dir: 1 | -1) => {
     const current = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
@@ -372,6 +443,11 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const lineIndex = LINE_HEIGHT_STEPS.indexOf(lineHeight as (typeof LINE_HEIGHT_STEPS)[number]);
   const isMinLine = lineIndex <= 0;
   const isMaxLine = lineIndex >= LINE_HEIGHT_STEPS.length - 1;
+
+  const changeLayout = (next: TextLayout) => {
+    setLayout(next);
+    setTextLayout(next);
+  };
 
   return (
     <div className="stage-wrap">
@@ -543,6 +619,19 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                   +
                 </button>
               </div>
+              <select
+                className="shelf-select tool-select tool-select--layout"
+                value={layout}
+                aria-label="显示方式"
+                title="显示方式"
+                onChange={(e) => changeLayout(e.target.value as TextLayout)}
+              >
+                {TEXT_LAYOUTS.map((value) => (
+                  <option key={value} value={value}>
+                    {TEXT_LAYOUT_LABEL[value]}
+                  </option>
+                ))}
+              </select>
               <button
                 type="button"
                 className="nav-btn"

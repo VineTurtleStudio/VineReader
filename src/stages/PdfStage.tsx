@@ -4,6 +4,12 @@ import { call } from "../lib/tauri";
 import { bytesToUint8, extFromBlob } from "../lib/reader";
 import { reportOpenFailure } from "../lib/diagnostics";
 import { StageError } from "../components/StageError";
+import {
+  PDF_LAYOUT_LABEL,
+  getPdfLayout,
+  setPdfLayout,
+  type PdfLayout,
+} from "../lib/settings";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { StageNav } from "../types/view";
 
@@ -19,10 +25,14 @@ interface PdfStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
-/** PDF 缩放系数上下限与步长。 */
+/** PDF 缩放系数上下限与步长；系数作用于适应基准之上，1 即完全适应。 */
 const PDF_ZOOM_MIN = 0.6;
 const PDF_ZOOM_MAX = 2.5;
 const PDF_ZOOM_STEP = 0.25;
+const PDF_LAYOUTS: PdfLayout[] = ["page", "width", "spread"];
+/** 画布容器内边距与双页间隙（与 CSS 保持一致）。 */
+const PDF_PAD = 32;
+const PDF_GAP = 16;
 
 /** 判断 PDF.js 错误是否由口令缺失 / 错误引起。 */
 function isPasswordError(e: unknown): boolean {
@@ -31,16 +41,20 @@ function isPasswordError(e: unknown): boolean {
 }
 
 export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStageProps) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const canvas0Ref = useRef<HTMLCanvasElement>(null);
+  const canvas1Ref = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
   const bytesPathRef = useRef<string | null>(null);
-  const renderTaskRef = useRef<{ cancel(): void } | null>(null);
+  const renderTasksRef = useRef<Array<{ cancel(): void }>>([]);
   const coverSavedRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const onNavRef = useRef(onNavReady);
+  onNavRef.current = onNavReady;
 
   const [numPages, setNumPages] = useState(0);
   const [index, setIndex] = useState(0);
@@ -50,6 +64,11 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
   const [needsPassword, setNeedsPassword] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [zoom, setZoom] = useState(1);
+  const [layout, setLayout] = useState<PdfLayout>(getPdfLayout);
+  /** 文档就绪计数：重新加载后自增，驱动下方渲染 effect。 */
+  const [docTick, setDocTick] = useState(0);
+  /** 画布容器可用尺寸（px），窗口缩放时更新以重新适配页面。 */
+  const [size, setSize] = useState({ w: 0, h: 0 });
 
   const zoomIn = () => setZoom((z) => Math.min(PDF_ZOOM_MAX, Math.round((z + PDF_ZOOM_STEP) * 100) / 100));
   const zoomOut = () => setZoom((z) => Math.max(PDF_ZOOM_MIN, Math.round((z - PDF_ZOOM_STEP) * 100) / 100));
@@ -104,6 +123,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       setNumPages(doc.numPages);
       setNeedsPassword(false);
       setLoading(false);
+      setDocTick((t) => t + 1);
     })().catch((e) => {
       if (cancelled) return;
       const msg = e instanceof Error ? e.message : String(e);
@@ -125,60 +145,130 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
 
     return () => {
       cancelled = true;
-      void renderTaskRef.current?.cancel();
-      renderTaskRef.current = null;
+      for (const task of renderTasksRef.current) {
+        try {
+          task.cancel();
+        } catch {
+          // 已结束的任务取消失败可忽略。
+        }
+      }
+      renderTasksRef.current = [];
       void docRef.current?.cleanup().catch(() => {});
       docRef.current = null;
     };
   }, [book.filePath, password]);
 
-  // 渲染当前页；首页渲染成功后截取为封面缓存
+  // 设置页修改 PDF 显示方式后即时切换。
+  useEffect(() => {
+    const onPreferenceChanged = () => setLayout(getPdfLayout());
+    window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
+    return () => window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
+  }, []);
+
+  const ready = !loading && !needsPassword && !error;
+
+  // 监听画布容器尺寸：窗口缩放或抽屉开合后重新按可用空间适配。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !ready) return;
+    const update = () => {
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ready]);
+
+  const step = layout === "spread" ? 2 : 1;
+  const showSecond = layout === "spread" && numPages > 1 && index + 1 < numPages;
+
+  // 渲染当前页（双页时并排渲染两页）；适配模式默认整页完整显示，不再需要滚动。
   useEffect(() => {
     const doc = docRef.current;
-    const canvas = canvasRef.current;
-    if (!doc || !canvas) return;
+    if (!doc || !size.w || !size.h || !numPages) return;
     let cancelled = false;
 
-    void (async () => {
-      // 取消上一页未完成的渲染，避免并发写同一 canvas。
-      if (renderTaskRef.current) {
-        renderTaskRef.current.cancel();
-        if (cancelled) return;
+    // 取消上一轮未完成的渲染，避免并发写同一 canvas。
+    for (const task of renderTasksRef.current) {
+      try {
+        task.cancel();
+      } catch {
+        // 已结束的任务取消失败可忽略。
       }
-      const page = await doc.getPage(index + 1);
-      const viewport = page.getViewport({ scale: 1.2 * zoom });
-      canvas.width = Math.floor(viewport.width);
-      canvas.height = Math.floor(viewport.height);
-      const task = page.render({ canvas, viewport });
-      renderTaskRef.current = task;
-      await task.promise;
-      if (cancelled) return;
+    }
+    renderTasksRef.current = [];
 
-      if (index === 0 && !coverSavedRef.current) {
-        coverSavedRef.current = true;
-        canvas.toBlob((blob) => {
-          if (!blob) return;
-          (async () => {
-            try {
-              const buf = new Uint8Array(await blob.arrayBuffer());
-              const path = await call<string>("save_cover", {
-                bookId: book.id,
-                bytes: Array.from(buf),
-                ext: extFromBlob(blob),
-              });
-              onCoverRef.current?.(book.id, path);
-            } catch {
-              // 封面提取失败不阻断阅读。
-            }
-          })();
-        }, "image/png");
+    void (async () => {
+      const slots =
+        layout === "spread"
+          ? [index, index + 1].filter((i) => i >= 0 && i < numPages)
+          : [index];
+      const availW = Math.max(80, size.w - PDF_PAD - (slots.length > 1 ? PDF_GAP : 0));
+      const availH = Math.max(80, size.h - PDF_PAD);
+      const perPageW = availW / Math.max(1, slots.length);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const canvases = [canvas0Ref.current, canvas1Ref.current];
+
+      for (let s = 0; s < slots.length; s++) {
+        const canvas = canvases[s];
+        const pageNo = slots[s];
+        if (!canvas || pageNo === undefined) continue;
+        const page = await doc.getPage(pageNo + 1);
+        if (cancelled) return;
+        const base = page.getViewport({ scale: 1 });
+        const fit =
+          layout === "width"
+            ? (size.w - PDF_PAD) / base.width
+            : Math.min(perPageW / base.width, availH / base.height);
+        const scale = Math.max(0.05, fit * zoom);
+        const viewport = page.getViewport({ scale: scale * dpr });
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
+        canvas.style.width = `${Math.floor(viewport.width / dpr)}px`;
+        canvas.style.height = `${Math.floor(viewport.height / dpr)}px`;
+        const task = page.render({ canvas, viewport });
+        renderTasksRef.current.push(task);
+        await task.promise;
+        if (cancelled) return;
+
+        // 首页（第 1 页）渲染成功后截取为封面缓存。
+        if (pageNo === 0 && !coverSavedRef.current) {
+          coverSavedRef.current = true;
+          canvas.toBlob((blob) => {
+            if (!blob) return;
+            (async () => {
+              try {
+                const buf = new Uint8Array(await blob.arrayBuffer());
+                const path = await call<string>("save_cover", {
+                  bookId: book.id,
+                  bytes: Array.from(buf),
+                  ext: extFromBlob(blob),
+                });
+                onCoverRef.current?.(book.id, path);
+              } catch {
+                // 封面提取失败不阻断阅读。
+              }
+            })();
+          }, "image/png");
+        }
       }
-    })().catch(() => {});
+    })().catch(() => {
+      // 取消 / 翻页过快导致的渲染中断属正常情况。
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [numPages, index, book.id, zoom]);
+  }, [docTick, numPages, index, layout, zoom, size.w, size.h, book.id]);
+
+  // 翻页或切换显示方式后回到页面顶部（适应宽度 / 放大后页面可滚动查看细节）。
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = 0;
+  }, [index, layout]);
 
   // 兜底：恢复进度跳到靠后页时，离屏渲染首页截封面，避免书架缺封面。
   useEffect(() => {
@@ -225,28 +315,34 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
     onProgressRef.current?.(book.id, (index + 1) / numPages);
   }, [numPages, index, book.id]);
 
-  const prev = () => setIndex((i) => Math.max(0, i - 1));
-  const next = () => setIndex((i) => Math.min(numPages - 1, i + 1));
+  const prev = () => setIndex((i) => Math.max(0, i - step));
+  const next = () => setIndex((i) => Math.min(numPages - 1, i + step));
 
   // 注册翻页命令供键盘左右翻页调用。
   useEffect(() => {
-    onNavReady?.({
-      prev: () => setIndex((i) => Math.max(0, i - 1)),
-      next: () => setIndex((i) => Math.min(numPages - 1, i + 1)),
+    onNavRef.current?.({
+      prev: () => setIndex((i) => Math.max(0, i - step)),
+      next: () => setIndex((i) => Math.min(numPages - 1, i + step)),
       goToFraction: (frac) => {
         if (numPages > 1) {
-          const target = Math.round(frac * (numPages - 1));
+          const raw = Math.round(frac * (numPages - 1));
+          const target = step === 2 ? Math.floor(raw / 2) * 2 : raw;
           setIndex(Math.min(numPages - 1, Math.max(0, target)));
         }
       },
     });
-    return () => onNavReady?.(null);
-  }, [onNavReady, numPages]);
+    return () => onNavRef.current?.(null);
+  }, [numPages, step]);
 
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();
     if (!passwordInput) return;
     setPassword(passwordInput);
+  };
+
+  const changeLayout = (nextLayout: PdfLayout) => {
+    setLayout(nextLayout);
+    setPdfLayout(nextLayout);
   };
 
   return (
@@ -282,40 +378,63 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
         <div className="stage-empty">正在解析 PDF…</div>
       )}
 
-      {!loading && !needsPassword && !error && (
+      {ready && (
         <>
-          <div className="stage-canvas stage-canvas--pdf">
-            <canvas ref={canvasRef} />
+          <div
+            ref={scrollRef}
+            className={`stage-canvas stage-canvas--pdf stage-canvas--pdf-${layout}`}
+          >
+            <div className="pdf-pages">
+              <canvas ref={canvas0Ref} />
+              <canvas ref={canvas1Ref} style={{ display: showSecond ? undefined : "none" }} />
+            </div>
           </div>
-          <div className="stage-nav">
-            <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
-              ← 上一页
-            </button>
-            <span className="stage-meta">
-              {book.title} · {index + 1} / {numPages}
-            </span>
-            <div className="font-size-group" aria-label="PDF 缩放">
-              <button type="button" className="nav-btn" aria-label="缩小" onClick={zoomOut}>
-                －
+          <div className="stage-nav stage-nav--cols">
+            <div className="stage-nav-main">
+              <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
+                ← 上一页
               </button>
-              <span className="font-size-value" title="缩放比例">
-                {Math.round(zoom * 100)}%
+              <span className="stage-meta">
+                {book.title} · {index + 1} / {numPages}
               </span>
-              <button type="button" className="nav-btn" aria-label="放大" onClick={zoomIn}>
-                ＋
-              </button>
-              <button type="button" className="nav-btn" aria-label="复位缩放" onClick={resetZoom}>
-                适应
+              <button
+                type="button"
+                className="nav-btn"
+                onClick={next}
+                disabled={index + step >= numPages}
+              >
+                下一页 →
               </button>
             </div>
-            <button
-              type="button"
-              className="nav-btn"
-              onClick={next}
-              disabled={index === numPages - 1}
-            >
-              下一页 →
-            </button>
+            <div className="stage-nav-tools">
+              <select
+                className="shelf-select tool-select tool-select--layout"
+                value={layout}
+                aria-label="显示方式"
+                title="显示方式"
+                onChange={(e) => changeLayout(e.target.value as PdfLayout)}
+              >
+                {PDF_LAYOUTS.map((value) => (
+                  <option key={value} value={value}>
+                    {PDF_LAYOUT_LABEL[value]}
+                  </option>
+                ))}
+              </select>
+              <div className="tool-group" aria-label="PDF 缩放">
+                <button type="button" className="tool-btn" aria-label="缩小" onClick={zoomOut}>
+                  －
+                </button>
+                <span className="tool-value" title="缩放比例">
+                  {Math.round(zoom * 100)}%
+                </span>
+                <button type="button" className="tool-btn" aria-label="放大" onClick={zoomIn}>
+                  ＋
+                </button>
+                <button type="button" className="tool-btn" aria-label="复位缩放" onClick={resetZoom}>
+                  适应
+                </button>
+              </div>
+            </div>
           </div>
         </>
       )}

@@ -108,7 +108,8 @@ const THEME_LABEL: Record<ThemeMode, string> = {
   contrast: "高对比",
 };
 
-/** 左侧功能栏：品牌区 + 垂直导航 + 底部状态，布局参考桌面客户端常见竖栏。 */
+/** 左侧功能栏：品牌区 + 垂直导航 + 底部状态，布局参考桌面客户端常见竖栏。
+ *  书架 / 阅读器在顶部主导航，设置固定在左下角底部区。 */
 export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: SideBarProps) {
   const items: Array<{
     key: View;
@@ -118,8 +119,8 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
   }> = [
     { key: "shelf", label: "书架", icon: <ShelfIcon /> },
     { key: "reader", label: "阅读器", icon: <BookIcon />, disabled: !hasBook },
-    { key: "settings", label: "设置", icon: <SettingsIcon /> },
   ];
+  const settingsActive = view === "settings";
 
   return (
     <aside className="sidebar" aria-label="功能导航">
@@ -150,6 +151,15 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
       </nav>
 
       <div className="sidebar-footer">
+        <button
+          type="button"
+          className={`sidebar-item sidebar-settings${settingsActive ? " active" : ""}`}
+          aria-pressed={settingsActive}
+          onClick={() => onNavigate("settings")}
+        >
+          <span className="sidebar-item-icon"><SettingsIcon /></span>
+          <span className="sidebar-item-label">设置</span>
+        </button>
         <button
           type="button"
           className="sidebar-theme"

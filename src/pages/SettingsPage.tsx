@@ -1,15 +1,31 @@
 import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
+  COMIC_LAYOUT_LABEL,
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
+  PDF_LAYOUT_LABEL,
+  TEXT_LAYOUT_LABEL,
+  TXT_LAYOUT_LABEL,
+  getComicLayout,
+  getPdfLayout,
   getReadFontSize,
   getReadLineHeight,
+  getTextLayout,
+  getTxtLayout,
   isOnlineMetadataEnabled,
+  setComicLayout,
   setOnlineMetadataEnabled,
+  setPdfLayout,
   setReadFontSize,
   setReadLineHeight,
+  setTextLayout,
+  setTxtLayout,
+  type ComicLayout,
+  type PdfLayout,
+  type TextLayout,
   type ThemeMode,
+  type TxtLayout,
 } from "../lib/settings";
 import { listSources, removeSource, type SourceEntry } from "../lib/sources";
 import {
@@ -39,6 +55,10 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
 export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: SettingsPageProps) {
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [textLayout, setTextLayoutState] = useState<TextLayout>(getTextLayout);
+  const [pdfLayout, setPdfLayoutState] = useState<PdfLayout>(getPdfLayout);
+  const [comicLayout, setComicLayoutState] = useState<ComicLayout>(getComicLayout);
+  const [txtLayout, setTxtLayoutState] = useState<TxtLayout>(getTxtLayout);
   const [online, setOnline] = useState(isOnlineMetadataEnabled);
   const [sources, setSources] = useState<SourceEntry[]>([]);
   const [sourceError, setSourceError] = useState<string | null>(null);
@@ -124,6 +144,27 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
     notifyPreferenceChanged();
   };
 
+  const pickTextLayout = (value: TextLayout) => {
+    setTextLayoutState(value);
+    setTextLayout(value);
+    notifyPreferenceChanged();
+  };
+  const pickPdfLayout = (value: PdfLayout) => {
+    setPdfLayoutState(value);
+    setPdfLayout(value);
+    notifyPreferenceChanged();
+  };
+  const pickComicLayout = (value: ComicLayout) => {
+    setComicLayoutState(value);
+    setComicLayout(value);
+    notifyPreferenceChanged();
+  };
+  const pickTxtLayout = (value: TxtLayout) => {
+    setTxtLayoutState(value);
+    setTxtLayout(value);
+    notifyPreferenceChanged();
+  };
+
   const toggleOnline = () => {
     const next = !online;
     setOnline(next);
@@ -197,6 +238,81 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
           </div>
         </div>
         <p className="settings-hint">排版偏好作用于文字书与纯文本，修改后已打开的书籍实时重排。</p>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-subtitle">阅读显示</h2>
+        <div className="settings-row">
+          <span className="settings-label">文字书</span>
+          <div className="settings-options" role="radiogroup" aria-label="文字书显示方式">
+            {(Object.keys(TEXT_LAYOUT_LABEL) as TextLayout[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={textLayout === value}
+                className={`settings-option${textLayout === value ? " active" : ""}`}
+                onClick={() => pickTextLayout(value)}
+              >
+                {TEXT_LAYOUT_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <span className="settings-label">PDF</span>
+          <div className="settings-options" role="radiogroup" aria-label="PDF 显示方式">
+            {(Object.keys(PDF_LAYOUT_LABEL) as PdfLayout[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={pdfLayout === value}
+                className={`settings-option${pdfLayout === value ? " active" : ""}`}
+                onClick={() => pickPdfLayout(value)}
+              >
+                {PDF_LAYOUT_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <span className="settings-label">漫画图集</span>
+          <div className="settings-options" role="radiogroup" aria-label="漫画图集显示方式">
+            {(Object.keys(COMIC_LAYOUT_LABEL) as ComicLayout[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={comicLayout === value}
+                className={`settings-option${comicLayout === value ? " active" : ""}`}
+                onClick={() => pickComicLayout(value)}
+              >
+                {COMIC_LAYOUT_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
+          <span className="settings-label">纯文本</span>
+          <div className="settings-options" role="radiogroup" aria-label="纯文本显示方式">
+            {(Object.keys(TXT_LAYOUT_LABEL) as TxtLayout[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={txtLayout === value}
+                className={`settings-option${txtLayout === value ? " active" : ""}`}
+                onClick={() => pickTxtLayout(value)}
+              >
+                {TXT_LAYOUT_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="settings-hint">
+          默认均为翻页阅读：文字书单栏翻页、PDF 与漫画整页适应窗口、纯文本按页分栏；也可改为双栏 / 双页或连续滚动。阅读器底栏可随时临时切换。
+        </p>
       </section>
 
       <section className="settings-group">

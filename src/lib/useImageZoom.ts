@@ -26,13 +26,17 @@ export function useImageZoom() {
   const zoomOut = () => setZoom((z) => clampZoom(z - ZOOM_STEP));
   const reset = () => setZoom(1);
 
-  const imgStyle: CSSProperties = size
-    ? {
-        width: Math.round(size.w * zoom),
-        maxWidth: zoom > 1 ? "none" : "100%",
-        height: "auto",
-      }
-    : {};
+  // 适应窗口（zoom === 1）时不写内联尺寸，由 CSS 同时约束宽高完整显示整页；
+  // 手动缩放后按原图尺寸 × 系数渲染，容器滚动查看细节。
+  const imgStyle: CSSProperties =
+    size && zoom !== 1
+      ? {
+          width: Math.round(size.w * zoom),
+          maxWidth: "none",
+          maxHeight: "none",
+          height: "auto",
+        }
+      : {};
 
   return { zoom, onLoad, zoomIn, zoomOut, reset, imgStyle };
 }

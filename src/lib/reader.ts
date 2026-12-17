@@ -34,8 +34,14 @@ export type FoliateViewHandle = HTMLElement & {
   goTo(target: string | number): Promise<unknown>;
   /** 按全书进度比例（0–1）定位到对应章节与锚点。 */
   goToFraction(frac: number): Promise<unknown>;
-  /** 读取当前已渲染的章节内容。 */
-  renderer: { getContents(): FoliateContent[]; setStyles(styles: string): void };
+  /** 读取当前已渲染的章节内容；renderer 为 foliate 分页元素，可通过流式属性切换显示方式。 */
+  renderer: {
+    getContents(): FoliateContent[];
+    setStyles(styles: string): void;
+    setAttribute(name: string, value: string): void;
+    removeAttribute(name: string): void;
+    getAttribute(name: string): string | null;
+  };
   /** 按 CFI 锚点绘制/移除高亮；value 带 FOLIATE_SEARCH_PREFIX 走搜索 CFI。 */
   addAnnotation(annotation: { value: string }, remove?: boolean): Promise<unknown>;
   /** 移除已绘制的高亮批注。 */
