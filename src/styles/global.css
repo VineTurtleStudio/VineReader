@@ -303,6 +303,8 @@ a {
 }
 
 .shelf-empty {
+  /* 空态占满整行，不被网格列宽压窄。 */
+  grid-column: 1 / -1;
   border: 1px dashed var(--line);
   border-radius: var(--radius);
   padding: 48px 20px;
