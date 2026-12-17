@@ -21,6 +21,18 @@ pub const ERR_WRONG_PASSWORD: &str = "WRONG_PASSWORD";
 /// 容器类型不支持（一期为 RAR）。
 pub const ERR_UNSUPPORTED: &str = "UNSUPPORTED_CONTAINER";
 
+/// 单个图片条目解压后的字节上限：避免畸形包内超大条目占满内存。
+const ENTRY_MAX_BYTES: usize = 20 * 1024 * 1024;
+
+/// 校验解压条目大小，超限按失败处理。
+fn check_entry_size(buf: &[u8]) -> Result<(), String> {
+    if buf.len() > ENTRY_MAX_BYTES {
+        Err("压缩包条目过大，已跳过".to_string())
+    } else {
+        Ok(())
+    }
+}
+
 /// 容器分发类型。
 enum Container {
     /// ZIP / CBZ：传统 ZipCrypto 与 AES。
@@ -131,6 +143,7 @@ fn read_zip_entry(path: &Path, name: &str, password: Option<&str>) -> Result<Vec
             e.to_string()
         }
     })?;
+    check_entry_size(&buf)?;
     Ok(buf)
 }
 
@@ -170,6 +183,7 @@ fn read_tar_entry(path: &Path, name: &str) -> Result<Vec<u8>, String> {
         if entry_path.to_string_lossy() == name {
             let mut buf = Vec::new();
             entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+            check_entry_size(&buf)?;
             return Ok(buf);
         }
     }
@@ -217,5 +231,7 @@ fn read_7z_entry(
     password: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
-    reader.read_file(name).map_err(map_7z_err)
+    let buf = reader.read_file(name).map_err(map_7z_err)?;
+    check_entry_size(&buf)?;
+    Ok(buf)
 }

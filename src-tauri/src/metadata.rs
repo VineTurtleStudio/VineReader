@@ -42,6 +42,9 @@ const USER_AGENT: &str = "VineReader/0.1 (local ebook reader; contact: VineTurtl
 /// 联网请求的全局超时：离线或慢网时不长期挂起，超时按失败处理。
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// 单张封面字节上限：避免异常大图占满内存。
+const COVER_MAX_BYTES: usize = 5 * 1024 * 1024;
+
 fn build_get(
     url: &str,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
@@ -163,8 +166,11 @@ pub fn lookup(title: &str, author: &str) -> Result<Option<OnlineMeta>, String> {
     Ok(None)
 }
 
-/// 下载在线封面字节；按 Content-Type 推断扩展名。
+/// 下载在线封面字节；按 Content-Type 推断扩展名。仅放行 HTTPS，限制单图大小。
 pub fn download_cover(url: &str) -> Result<(Vec<u8>, String), String> {
+    if !url.starts_with("https://") {
+        return Err("封面地址仅支持 HTTPS".to_string());
+    }
     let resp = build_get(url)?;
     let content_type = resp
         .body()
@@ -175,6 +181,9 @@ pub fn download_cover(url: &str) -> Result<(Vec<u8>, String), String> {
         .into_body()
         .read_to_vec()
         .map_err(|e| e.to_string())?;
+    if bytes.len() > COVER_MAX_BYTES {
+        return Err("封面图片过大，已跳过".to_string());
+    }
 
     let ext = match content_type.as_str() {
         "image/png" => "png",
