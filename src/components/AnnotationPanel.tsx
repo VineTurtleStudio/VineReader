@@ -57,7 +57,17 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
   }, [refresh]);
 
   const addBookmark = useCallback(async () => {
-    const anchor = JSON.stringify({ fraction: currentFractionRef.current });
+    const fraction = currentFractionRef.current;
+    const exists = annotations.some((a) => {
+      if (a.kind !== "bookmark") return false;
+      const f = anchorOf(a.anchor).fraction;
+      return typeof f === "number" && Math.abs(f - fraction) < 0.005;
+    });
+    if (exists) {
+      setError("当前位置已有书签。");
+      return;
+    }
+    const anchor = JSON.stringify({ fraction });
     try {
       await upsertAnnotation({
         bookId: book.id,
@@ -70,7 +80,7 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  }, [book.id, refresh]);
+  }, [book.id, refresh, annotations]);
 
   const saveNote = useCallback(async (item: Annotation, note: string) => {
     try {
