@@ -24,6 +24,7 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
+  const renderTaskRef = useRef<{ cancel(): void } | null>(null);
   const coverSavedRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
@@ -91,6 +92,10 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
 
     return () => {
       cancelled = true;
+      void renderTaskRef.current?.cancel();
+      renderTaskRef.current = null;
+      void docRef.current?.cleanup().catch(() => {});
+      docRef.current = null;
     };
   }, [book.filePath, password]);
 
@@ -99,12 +104,22 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
     const doc = docRef.current;
     const canvas = canvasRef.current;
     if (!doc || !canvas) return;
+    let cancelled = false;
+
     void (async () => {
+      // 取消上一页未完成的渲染，避免并发写同一 canvas。
+      if (renderTaskRef.current) {
+        renderTaskRef.current.cancel();
+        if (cancelled) return;
+      }
       const page = await doc.getPage(index + 1);
       const viewport = page.getViewport({ scale: 1.2 });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
-      await page.render({ canvas, viewport }).promise;
+      const task = page.render({ canvas, viewport });
+      renderTaskRef.current = task;
+      await task.promise;
+      if (cancelled) return;
 
       if (index === 0 && !coverSavedRef.current) {
         coverSavedRef.current = true;
@@ -126,6 +141,10 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
         }, "image/png");
       }
     })().catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [numPages, index, book.id]);
 
   // 页码变化时回写阅读进度（当前页 / 总页数）
