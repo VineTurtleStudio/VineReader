@@ -5,11 +5,37 @@ import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
 import { call, isTauri } from "./lib/tauri";
 import type { BookMeta } from "./types/book";
+import { getTheme, resolveTheme, setTheme, type ThemeMode } from "./lib/settings";
+
+/** 主题三态循环顺序。 */
+const THEME_ORDER: ThemeMode[] = ["auto", "light", "dark"];
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");
   const [currentBook, setCurrentBook] = useState<BookMeta | null>(null);
   const [books, setBooks] = useState<BookMeta[]>([]);
+  const [theme, setThemeState] = useState<ThemeMode>(getTheme);
+
+  // 应用主题到根节点；auto 模式跟随系统配色变化。
+  useEffect(() => {
+    const apply = () => {
+      document.documentElement.dataset.theme = resolveTheme(theme);
+    };
+    apply();
+    if (theme !== "auto") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => apply();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [theme]);
+
+  const cycleTheme = useCallback(() => {
+    setThemeState((cur) => {
+      const next = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length];
+      setTheme(next);
+      return next;
+    });
+  }, []);
 
   const refreshBooks = useCallback(async () => {
     if (!isTauri()) return;
@@ -52,7 +78,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} />
+      <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} theme={theme} onToggleTheme={cycleTheme} />
       <main className="main-area">
         {view === "shelf" ? (
           <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />

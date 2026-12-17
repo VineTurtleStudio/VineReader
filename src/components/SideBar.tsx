@@ -1,11 +1,16 @@
 import type { ReactElement } from "react";
 import type { View } from "../types/view";
+import type { ThemeMode } from "../lib/settings";
 
 interface SideBarProps {
   view: View;
   /** 当前是否已打开书籍；无书时阅读器入口置灰。 */
   hasBook: boolean;
   onNavigate: (view: View) => void;
+  /** 当前主题模式。 */
+  theme: ThemeMode;
+  /** 循环切换主题。 */
+  onToggleTheme: () => void;
 }
 
 function ShelfIcon() {
@@ -41,8 +46,48 @@ function BookIcon() {
   );
 }
 
+function ThemeIcon({ mode }: { mode: ThemeMode }) {
+  if (mode === "light") {
+    return (
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="3.2" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  if (mode === "dark") {
+    return (
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+        <path
+          d="M13.5 11.2A6 6 0 0 1 8.8 4.5 6 6 0 1 0 15.5 13a6 6 0 0 1-2-1.8Z"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+      <rect x="3" y="4.5" width="14" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M7.5 16.5h5M10 13.5v3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+const THEME_LABEL: Record<ThemeMode, string> = {
+  auto: "跟随系统",
+  light: "浅色",
+  dark: "深色",
+};
+
 /** 左侧功能栏：品牌区 + 垂直导航 + 底部状态，布局参考桌面客户端常见竖栏。 */
-export function SideBar({ view, hasBook, onNavigate }: SideBarProps) {
+export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: SideBarProps) {
   const items: Array<{
     key: View;
     label: string;
@@ -82,8 +127,19 @@ export function SideBar({ view, hasBook, onNavigate }: SideBarProps) {
       </nav>
 
       <div className="sidebar-footer">
-        <span className="sidebar-status-dot" aria-hidden="true" />
-        <span>本地优先 · v0.1.0</span>
+        <button
+          type="button"
+          className="sidebar-theme"
+          onClick={onToggleTheme}
+          title={`主题：${THEME_LABEL[theme]}`}
+        >
+          <ThemeIcon mode={theme} />
+          <span className="sidebar-item-label">{THEME_LABEL[theme]}</span>
+        </button>
+        <span className="sidebar-status">
+          <span className="sidebar-status-dot" aria-hidden="true" />
+          <span>本地优先 · v0.1.0</span>
+        </span>
       </div>
     </aside>
   );

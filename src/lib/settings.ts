@@ -6,6 +6,13 @@
 const ONLINE_METADATA_KEY = "vinereader.online-metadata";
 const READ_FONT_SIZE_KEY = "vinereader.read-font-size";
 const READ_LINE_HEIGHT_KEY = "vinereader.read-line-height";
+const THEME_KEY = "vinereader.theme";
+
+/** 主题模式：浅色 / 深色 / 跟随系统。 */
+export type ThemeMode = "light" | "dark" | "auto";
+
+/** 默认主题：跟随系统。 */
+const DEFAULT_THEME: ThemeMode = "auto";
 
 /** 文字书可选字号档位（px）。 */
 export const FONT_SIZE_STEPS = [14, 16, 18, 20, 22] as const;
@@ -74,5 +81,35 @@ export function setReadLineHeight(value: number): void {
     localStorage.setItem(READ_LINE_HEIGHT_KEY, String(value));
   } catch {
     // 存储不可用时不阻断阅读。
+  }
+}
+
+/** 读取主题偏好；非法 / 缺失时回退跟随系统。 */
+export function getTheme(): ThemeMode {
+  try {
+    const raw = localStorage.getItem(THEME_KEY);
+    if (raw === "light" || raw === "dark" || raw === "auto") return raw;
+  } catch {
+    // 读取失败回退默认。
+  }
+  return DEFAULT_THEME;
+}
+
+/** 持久化主题偏好；不可写时静默忽略。 */
+export function setTheme(mode: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_KEY, mode);
+  } catch {
+    // 存储不可用时不阻断阅读。
+  }
+}
+
+/** 把主题模式解析成实际明暗；auto 跟随系统配色。 */
+export function resolveTheme(mode: ThemeMode): "light" | "dark" {
+  if (mode === "light" || mode === "dark") return mode;
+  try {
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  } catch {
+    return "light";
   }
 }
