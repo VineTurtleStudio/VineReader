@@ -34,8 +34,10 @@ function mimeByPath(path: string): string {
 export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [spread, setSpread] = useState(false);
+  /** 缓存命中后触发重渲染的内部计数。 */
+  const [, setTick] = useState(0);
   const urlCache = useRef(new Map<string, string>());
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
@@ -63,34 +65,46 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     };
   }, [book.filePath]);
 
-  // 按需加载当前页图片并缓存 blob URL
+  /** 并排模式下显示当前页与下一页；单页只显示当前页。 */
+  const visible = spread
+    ? [index, index + 1].filter((i) => i >= 0 && i < images.length)
+    : [index].filter((i) => i >= 0 && i < images.length);
+  const step = spread ? 2 : 1;
+
+  // 按需加载可见页图片并缓存 blob URL
   useEffect(() => {
     if (images.length === 0) return;
     let cancelled = false;
-    const path = images[index];
-    const cached = urlCache.current.get(path);
-    if (cached) {
-      setBlobUrl(cached);
-      return;
-    }
     (async () => {
-      const bytes = await call<number[]>("read_file_bytes", { path });
-      if (cancelled) return;
-      const blob = await downsampleBlob(new Blob([Uint8Array.from(bytes)], { type: mimeByPath(path) }));
-      const url = URL.createObjectURL(blob);
-      urlCache.current.set(path, url);
-      setBlobUrl(url);
+      for (const i of visible) {
+        const path = images[i];
+        if (!path || urlCache.current.has(path)) continue;
+        try {
+          const raw = await call<number[]>("read_file_bytes", { path });
+          if (cancelled) return;
+          const blob = await downsampleBlob(
+            new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }),
+          );
+          urlCache.current.set(path, URL.createObjectURL(blob));
+          setTick((t) => t + 1);
+        } catch {
+          // 加载失败进入该页时再按需重试。
+        }
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [images, index]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, index, spread]);
 
-  // 离屏回收：仅保留当前页 ±1 窗口，超出的 blob URL 释放。
+  // 离屏回收：仅保留可见页 ±1 窗口，超出的 blob URL 释放。
   useEffect(() => {
     if (images.length === 0) return;
     const keep = new Set(
-      [index - 1, index, index + 1].filter((i) => i >= 0 && i < images.length),
+      [index - 1, index, index + 1, index + 2].filter(
+        (i) => i >= 0 && i < images.length,
+      ),
     );
     const urls = urlCache.current;
     for (const [path, url] of Array.from(urls.entries())) {
@@ -102,11 +116,13 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     }
   }, [images, index]);
 
-  // 后台预取相邻页（±1），命中缓存后翻页无需再等待；失败不阻断当前页。
+  // 后台预取相邻页，命中缓存后翻页无需再等待；失败不阻断当前页。
   useEffect(() => {
     if (images.length === 0) return;
     let cancelled = false;
-    const targets = [index - 1, index + 1].filter((i) => i >= 0 && i < images.length);
+    const targets = [index - 1, index + 1, index + 2].filter(
+      (i) => i >= 0 && i < images.length,
+    );
     (async () => {
       for (const i of targets) {
         const path = images[i];
@@ -114,8 +130,11 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
         try {
           const raw = await call<number[]>("read_file_bytes", { path });
           if (cancelled) return;
-          const blob = await downsampleBlob(new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }));
+          const blob = await downsampleBlob(
+            new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }),
+          );
           urlCache.current.set(path, URL.createObjectURL(blob));
+          setTick((t) => t + 1);
         } catch {
           // 预取失败进入该页时再按需加载。
         }
@@ -141,14 +160,14 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     onProgressRef.current?.(book.id, (index + 1) / images.length);
   }, [images.length, index, book.id]);
 
-  const prev = () => setIndex((i) => Math.max(0, i - 1));
-  const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+  const prev = () => setIndex((i) => Math.max(0, i - step));
+  const next = () => setIndex((i) => Math.min(images.length - 1, i + step));
 
   // 注册翻页命令供键盘左右翻页调用。
   useEffect(() => {
     onNavReady?.({
-      prev: () => setIndex((i) => Math.max(0, i - 1)),
-      next: () => setIndex((i) => Math.min(images.length - 1, i + 1)),
+      prev,
+      next,
       goToFraction: (frac) => {
         if (images.length > 1) {
           const target = Math.round(frac * (images.length - 1));
@@ -157,7 +176,8 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       },
     });
     return () => onNavReady?.(null);
-  }, [onNavReady, images.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNavReady, images.length, step]);
 
   return (
     <div className="stage-wrap">
@@ -171,16 +191,25 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       )}
       {!error && images.length > 0 && (
         <>
-          <div className="stage-canvas stage-canvas--comic">
-            {blobUrl && (
-              <img
-                src={blobUrl}
-                alt={`第 ${index + 1} 页`}
-                draggable={false}
-                onLoad={onLoad}
-                style={imgStyle}
-              />
-            )}
+          <div className={`stage-canvas${spread ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
+            {visible.map((i) => {
+              const path = images[i];
+              const url = urlCache.current.get(path);
+              return url ? (
+                <img
+                  key={path}
+                  src={url}
+                  alt={`第 ${i + 1} 页`}
+                  draggable={false}
+                  onLoad={onLoad}
+                  style={imgStyle}
+                />
+              ) : (
+                <div className="stage-empty" key={path}>
+                  加载中…
+                </div>
+              );
+            })}
           </div>
           <div className="stage-nav">
             <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
@@ -203,6 +232,14 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
                 适应
               </button>
             </div>
+            <button
+              type="button"
+              className="nav-btn"
+              aria-pressed={spread}
+              onClick={() => setSpread((s) => !s)}
+            >
+              {spread ? "单页" : "双页"}
+            </button>
             <button
               type="button"
               className="nav-btn"

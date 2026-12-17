@@ -46,12 +46,14 @@ function extOf(path: string): string {
 export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: ArchiveStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
   const [password, setPassword] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState("");
+  const [spread, setSpread] = useState(false);
+  /** 缓存命中后触发重渲染的内部计数。 */
+  const [, setTick] = useState(0);
 
   const urlCache = useRef(new Map<string, string>());
   const bytesCache = useRef(new Map<string, Uint8Array>());
@@ -102,48 +104,48 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     };
   }, [book.filePath, password]);
 
-  // 按需加载当前条目并缓存 blob URL；首张落为封面缓存。
+  /** 并排模式下显示当前页与下一页；单页只显示当前页。 */
+  const visible = spread
+    ? [index, index + 1].filter((i) => i >= 0 && i < images.length)
+    : [index].filter((i) => i >= 0 && i < images.length);
+  const step = spread ? 2 : 1;
+
+  // 按需加载可见条目并缓存 blob URL；首张落为封面缓存。
   useEffect(() => {
     if (images.length === 0) return;
     let cancelled = false;
-    const name = images[index];
-
-    const cached = urlCache.current.get(name);
-    if (cached) {
-      setBlobUrl(cached);
-      return;
-    }
-
     (async () => {
-      let bytes = bytesCache.current.get(name);
-      if (!bytes) {
-        const raw = await call<number[]>("read_archive_entry", {
-          path: book.filePath,
-          name,
-          password,
-        });
-        if (cancelled) return;
-        bytes = Uint8Array.from(raw);
-        bytesCache.current.set(name, bytes);
-      }
-
-      const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
-      const url = URL.createObjectURL(blob);
-      urlCache.current.set(name, url);
-      setBlobUrl(url);
-
-      // 首张条目作为封面落盘缓存（不回写源压缩包）。
-      if (index === 0 && !coverSavedRef.current) {
-        coverSavedRef.current = true;
-        try {
-          const path = await call<string>("save_cover", {
-            bookId: book.id,
-            bytes: Array.from(bytes),
-            ext: extOf(name),
+      for (const i of visible) {
+        const name = images[i];
+        if (!name || urlCache.current.has(name)) continue;
+        let bytes = bytesCache.current.get(name);
+        if (!bytes) {
+          const raw = await call<number[]>("read_archive_entry", {
+            path: book.filePath,
+            name,
+            password,
           });
-          onCoverRef.current?.(book.id, path);
-        } catch {
-          // 封面提取失败不阻断阅读。
+          if (cancelled) return;
+          bytes = Uint8Array.from(raw);
+          bytesCache.current.set(name, bytes);
+        }
+        const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
+        urlCache.current.set(name, URL.createObjectURL(blob));
+        setTick((t) => t + 1);
+
+        // 首张条目作为封面落盘缓存（不回写源压缩包）。
+        if (i === 0 && !coverSavedRef.current) {
+          coverSavedRef.current = true;
+          try {
+            const path = await call<string>("save_cover", {
+              bookId: book.id,
+              bytes: Array.from(bytes),
+              ext: extOf(name),
+            });
+            onCoverRef.current?.(book.id, path);
+          } catch {
+            // 封面提取失败不阻断阅读。
+          }
         }
       }
     })().catch((e) => {
@@ -157,13 +159,16 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     return () => {
       cancelled = true;
     };
-  }, [images, index, book.id, book.filePath, password]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [images, index, spread, book.id, book.filePath, password]);
 
-  // 离屏回收：仅保留当前页 ±1 窗口，超出的 blob URL 与字节缓存释放。
+  // 离屏回收：仅保留可见页 ±1 窗口，超出的 blob URL 与字节缓存释放。
   useEffect(() => {
     if (images.length === 0) return;
     const keep = new Set(
-      [index - 1, index, index + 1].filter((i) => i >= 0 && i < images.length),
+      [index - 1, index, index + 1, index + 2].filter(
+        (i) => i >= 0 && i < images.length,
+      ),
     );
     const urls = urlCache.current;
     const bytes = bytesCache.current;
@@ -213,11 +218,13 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     };
   }, [images, book.id, book.filePath, password]);
 
-  // 后台预取相邻页（±1），命中缓存后翻页无需再等待；失败不阻断当前页。
+  // 后台预取相邻页，命中缓存后翻页无需再等待；失败不阻断当前页。
   useEffect(() => {
     if (images.length === 0 || needsPassword) return;
     let cancelled = false;
-    const targets = [index - 1, index + 1].filter((i) => i >= 0 && i < images.length);
+    const targets = [index - 1, index + 1, index + 2].filter(
+      (i) => i >= 0 && i < images.length,
+    );
     (async () => {
       for (const i of targets) {
         const name = images[i];
@@ -236,6 +243,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
           }
           const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
           urlCache.current.set(name, URL.createObjectURL(blob));
+          setTick((t) => t + 1);
         } catch {
           // 预取失败进入该页时再按需加载。
         }
@@ -261,14 +269,14 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     onProgressRef.current?.(book.id, (index + 1) / images.length);
   }, [images.length, index, book.id]);
 
-  const prev = () => setIndex((i) => Math.max(0, i - 1));
-  const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+  const prev = () => setIndex((i) => Math.max(0, i - step));
+  const next = () => setIndex((i) => Math.min(images.length - 1, i + step));
 
   // 注册翻页命令供键盘左右翻页调用。
   useEffect(() => {
     onNavReady?.({
-      prev: () => setIndex((i) => Math.max(0, i - 1)),
-      next: () => setIndex((i) => Math.min(images.length - 1, i + 1)),
+      prev,
+      next,
       goToFraction: (frac) => {
         if (images.length > 1) {
           const target = Math.round(frac * (images.length - 1));
@@ -277,7 +285,8 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
       },
     });
     return () => onNavReady?.(null);
-  }, [onNavReady, images.length]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onNavReady, images.length, step]);
 
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();
@@ -318,16 +327,25 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
 
       {!needsPassword && !error && images.length > 0 && (
         <>
-          <div className="stage-canvas stage-canvas--comic">
-            {blobUrl && (
-              <img
-                src={blobUrl}
-                alt={`第 ${index + 1} 页`}
-                draggable={false}
-                onLoad={onLoad}
-                style={imgStyle}
-              />
-            )}
+          <div className={`stage-canvas${spread ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
+            {visible.map((i) => {
+              const name = images[i];
+              const url = urlCache.current.get(name);
+              return url ? (
+                <img
+                  key={name}
+                  src={url}
+                  alt={`第 ${i + 1} 页`}
+                  draggable={false}
+                  onLoad={onLoad}
+                  style={imgStyle}
+                />
+              ) : (
+                <div className="stage-empty" key={name}>
+                  加载中…
+                </div>
+              );
+            })}
           </div>
           <div className="stage-nav">
             <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
@@ -350,6 +368,14 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
                 适应
               </button>
             </div>
+            <button
+              type="button"
+              className="nav-btn"
+              aria-pressed={spread}
+              onClick={() => setSpread((s) => !s)}
+            >
+              {spread ? "单页" : "双页"}
+            </button>
             <button
               type="button"
               className="nav-btn"

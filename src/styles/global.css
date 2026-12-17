@@ -490,6 +490,22 @@ a {
   margin: auto;
 }
 
+/* 双页并排：左右两列，各自适配容器宽度 */
+.stage-canvas--spread {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.stage-canvas--spread img {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc(50% - 6px);
+  margin: 0;
+}
+
 .stage-canvas--pdf {
   align-items: flex-start;
   justify-content: flex-start;
