@@ -11,6 +11,9 @@
 /out/
 /release/
 
+# PDF.js 静态资源（由 scripts/sync-pdfjs.mjs 从 pdfjs-dist 同步，不入库）
+/public/pdfjs/
+
 # TypeScript 增量构建缓存与 tsc 编译出的配置产物
 *.tsbuildinfo
 vite.config.js

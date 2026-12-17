@@ -61,6 +61,9 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
       const doc = await pdfjsLib.getDocument({
         data: bytesRef.current,
         password: password || undefined,
+        cMapUrl: `${import.meta.env.BASE_URL}pdfjs/cmaps/`,
+        cMapPacked: true,
+        standardFontDataUrl: `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`,
       }).promise;
       if (cancelled) return;
 

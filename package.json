@@ -5,9 +5,13 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "sync:pdfjs": "node scripts/sync-pdfjs.mjs",
+    "predev": "pnpm sync:pdfjs",
     "dev": "tauri dev",
+    "predev:frontend": "pnpm sync:pdfjs",
     "dev:frontend": "vite",
     "build": "tauri build",
+    "prebuild:frontend": "pnpm sync:pdfjs",
     "build:frontend": "tsc -b && vite build",
     "preview": "vite preview",
     "tauri": "tauri",

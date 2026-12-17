@@ -4,6 +4,7 @@ import { FoliateStage } from "../stages/FoliateStage";
 import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
 import { ArchiveStage } from "../stages/ArchiveStage";
+import { TxtStage } from "../stages/TxtStage";
 import { AnnotationPanel } from "../components/AnnotationPanel";
 
 interface ReaderPageProps {
@@ -57,6 +58,8 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
             <FolderStage book={book} onProgress={handleProgress} />
           ) : book.format === "cbz" ? (
             <ArchiveStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+          ) : book.format === "txt" ? (
+            <TxtStage book={book} onProgress={handleProgress} />
           ) : (
             <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           )}
