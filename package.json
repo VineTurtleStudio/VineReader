@@ -1,0 +1,19 @@
+{
+  "name": "vinereader",
+  "version": "0.1.0",
+  "description": "VineReader — 本地优先的跨平台电子书阅读器 (Tauri 2)",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:windows": "tauri build --target x86_64-pc-windows-msvc --bundles nsis",
+    "build:linux": "tauri build --bundles deb appimage",
+    "build:macos": "tauri build --target aarch64-apple-darwin --bundles app,dmg"
+  },
+  "author": "VineTurtleStudio Dev <VineTurtleStudio@outlook.com>",
+  "license": "MIT",
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

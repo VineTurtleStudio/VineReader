@@ -1,0 +1,24 @@
+# Rust / Tauri
+/target/
+/src-tauri/target/
+/src-tauri/gen/
+
+# Node
+/node_modules/
+
+# Build output
+/dist/
+/out/
+/release/
+
+# Environment / secrets
+.env
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Logs
+*.log

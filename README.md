@@ -1,0 +1,86 @@
+# 🌿 VineReader
+
+> 本地优先、跨平台的电子书阅读器 —— 覆盖散图文件夹、CBZ、加密 CBZ、EPUB、MOBI，封面与元数据联网校对并本地缓存，批注默认只存本地、不回写原文件。
+
+`VineTurtleStudio` · `本地阅读器` · `Tauri 2 + Rust`
+
+---
+
+## 状态
+
+- **当前阶段**：P0 原型骨架（壳与目录已搭好，内核与阅读功能待接入）。
+- **版本**：0.1.0
+- **目标平台**：Windows / macOS / Linux。
+
+## 环境要求
+
+| 依赖 | 版本 | 说明 |
+|---|---|---|
+| Rust | ≥ 1.77 | Tauri 2 要求（Windows 用 MSVC 工具链） |
+| Node.js | ≥ 18 | 配合 pnpm 跑 Tauri CLI 脚本（本机 Node 22 / pnpm 12） |
+| Tauri CLI | 2.x | 本地 devDependency `@tauri-apps/cli@^2` |
+
+Windows 还需 WebView2 与 MSVC 生成工具；Linux 需 `libwebkit2gtk-4.1-dev` 等常规依赖；macOS 需 Xcode 命令行工具。
+
+## 构建与运行
+
+```bash
+pnpm install        # 安装本地 Tauri CLI
+
+pnpm dev            # 开发模式启动
+pnpm build          # 打包当前平台全部目标
+pnpm build:windows  # Windows NSIS（x86_64-pc-windows-msvc）
+pnpm build:linux    # Linux deb + AppImage
+pnpm build:macos    # macOS app + dmg（Apple Silicon）
+```
+
+> 图标：首次打包前用 `pnpm tauri icon <图标源图>` 在 `src-tauri/icons/` 生成各平台图标；仓库不内置二进制图标。
+
+## 一期目标格式
+
+- **核心**：散图文件夹、CBZ、加密 CBZ、EPUB、MOBI。
+- **兼容项**：CBR / CB7 / CBT、AZW / AZW3、FB2、PDF、TXT。
+- **二期 / 远期**：DjVu、DOCX / RTF / MD / HTML、有声书、DAISY。
+
+## 功能取向（一期）
+
+- **书库**：本地文件夹扫描入库，封面墙懒加载；文件移动 / 改名后按哈希重关联，保留进度与批注。
+- **阅读**：文字书分页排版，漫画 / 图像叙事固定页与条漫；按需加载、相邻页预渲染、图片降采样、离屏回收。
+- **元数据校对**：接 Open Library + Google Books（免费源），按 ISBN 优先、书名+作者次之；结果本地缓存，冲突标记待校对、不静默覆盖；联网为可选开关。
+- **批注**：书签 / 高亮 / 笔记默认只存本地书库数据库，**不修改、不回写原文件**；回流原文件为后期主动开启项。
+- **加密边界**：一期只实现用户自有口令（PDF 打开密码、加密 CBZ / 压缩包口令解压、EPUB 标准字体去混淆）；不做商业 / 私有 DRM 解密、绕过与爆破。
+
+## 目录结构
+
+```
+src/                       前端（当前为原生占位，零打包器）
+  index.html               主窗口
+  styles.css               基础样式与主题变量
+  main.js                  前端入口
+src-tauri/
+  src/lib.rs               Tauri 入口、命令注册、状态管理
+  src/main.rs              二进制入口
+  capabilities/default.json 最小化权限声明
+  tauri.conf.json          应用配置（产品名 / 标识 / 窗口 / 打包）
+  Cargo.toml               Rust 依赖与 release 优化
+docs/                      方案与调研基线文档
+```
+
+## 隐私与安全口径
+
+- 默认不做遥测；崩溃 / 使用统计必须为可关闭的显式开关，默认关闭，不上传书库清单与阅读内容。
+- 解密走后端唯一入口，资源经受控通道交付 WebView；Tauri 权限按最小化声明，前端传入路径做白名单校验与路径规范化。
+- 用户资产（进度 / 书签 / 批注 / 偏好）按可导出结构设计；备份不包含解密正文，口令不写明文。
+
+## 待决项（P0 前定案）
+
+1. **授权口径**：是否开源分发、是否后续商用 —— 影响代码公开范围、许可声明呈现与后续组件授权红线。
+2. **前端形态**：当前骨架为最轻量原生占位；是否引入 TypeScript + 框架，在 P0 原型阶段结合开发体验再定。
+
+## 方案基线
+
+完整调研与定稿见 `docs/电子书阅读器设计方案.md`，含格式矩阵、加密四层边界、元数据源、性能红线、技术选型、数据模型、迭代路线与风险质量基线。
+
+## 许可
+
+代码以 [MIT](./LICENSE) 发布；随应用分发的第三方组件许可证见 [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md)。
