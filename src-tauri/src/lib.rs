@@ -317,6 +317,56 @@ fn import_library(
     state.import_dump(&dump)
 }
 
+/// 组装排障诊断信息：版本、平台、书库 / 批注条数、配置目录等；不读取书籍正文内容。
+fn collect_diagnostic(
+    app: &tauri::AppHandle,
+    state: &DbState,
+) -> Result<serde_json::Value, String> {
+    let books = state.count_books()?;
+    let annotations = state.count_annotations()?;
+    let config_dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({
+        "app": "VineReader",
+        "version": env!("CARGO_PKG_VERSION"),
+        "identifier": "com.vineturtle.vinereader",
+        "platform": format!("{} / {}", std::env::consts::OS, std::env::consts::ARCH),
+        "config_dir": config_dir.to_string_lossy().into_owned(),
+        "covers_dir": state.covers_dir().to_string_lossy().into_owned(),
+        "books": books,
+        "annotations": annotations,
+        "generated_at": now_secs(),
+    }))
+}
+
+/// 收集排障诊断信息并返回前端；不读取书籍正文内容。
+#[tauri::command]
+fn diagnostic_info(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DbState>,
+) -> Result<serde_json::Value, String> {
+    collect_diagnostic(&app, &state)
+}
+
+/// 把诊断信息序列化为 JSON 写出到用户选定路径；不改动任何源电子书文件。
+#[tauri::command]
+fn export_diagnostic(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DbState>,
+    target_path: String,
+) -> Result<String, String> {
+    if library::path_traverses(&target_path) {
+        return Err("导出路径非法：包含目录穿越".to_string());
+    }
+    let info = collect_diagnostic(&app, &state)?;
+    let json = serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?;
+    let p = library::normalize_path(&target_path);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&p, json).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -349,7 +399,9 @@ pub fn run() {
             apply_metadata,
             export_library,
             import_library,
-            add_paths
+            add_paths,
+            diagnostic_info,
+            export_diagnostic
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -483,6 +483,20 @@ impl DbState {
         Ok(out)
     }
 
+    /// 统计书库条目数。
+    pub fn count_books(&self) -> Result<i64, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row("SELECT COUNT(*) FROM books", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    }
+
+    /// 统计批注条目数。
+    pub fn count_annotations(&self) -> Result<i64, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.query_row("SELECT COUNT(*) FROM annotations", [], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    }
+
     /// 组装书库与批注的完整备份快照；仅读本地库，不回写源电子书文件。
     pub fn export_dump(&self) -> Result<serde_json::Value, String> {
         let books = self.list_books()?;

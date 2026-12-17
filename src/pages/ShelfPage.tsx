@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
 import { exportLibrary, importLibrary } from "../lib/backup";
+import { exportDiagnostic } from "../lib/diagnostics";
 import { addPaths, deleteBook } from "../lib/books";
 import {
   filterAndSort,
@@ -37,6 +38,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [diagnosing, setDiagnosing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
@@ -117,6 +119,30 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setImporting(false);
+    }
+  };
+
+  const exportDiagnosticInfo = async () => {
+    if (!isTauri()) {
+      setError("浏览器预览模式不可导出诊断，请用桌面端启动。");
+      return;
+    }
+    setDiagnosing(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const target = await save({
+        defaultPath: "vine-reader-diagnostic.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof target === "string") {
+        await exportDiagnostic(target);
+        setNotice("诊断信息已导出到所选文件。");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDiagnosing(false);
     }
   };
 
@@ -268,6 +294,14 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           disabled={exporting}
         >
           {exporting ? "导出中…" : "导出备份"}
+        </button>
+        <button
+          type="button"
+          className="nav-btn"
+          onClick={exportDiagnosticInfo}
+          disabled={diagnosing}
+        >
+          {diagnosing ? "导出中…" : "导出诊断"}
         </button>
         <span className="shelf-count" aria-label="书库条目数">
           共 {visible.length} 本
