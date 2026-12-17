@@ -4,6 +4,8 @@ mod fingerprint;
 mod library;
 mod metadata;
 
+use std::path::Path;
+use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::Manager;
@@ -11,6 +13,30 @@ use tauri::Manager;
 use db::{Annotation, AnnotationInput, DbState, ImportSummary};
 use library::BookEntry;
 use metadata::OnlineMeta;
+
+/// 启动时待打开的外部文件路径（双击文件 / 命令行传入）；取出一次即清空。
+pub struct PendingOpen(Mutex<Option<String>>);
+
+/// 从命令行参数提取首个存在的文件 / 目录路径，跳过可执行文件自身与 `-` 开头的开关。
+fn extract_pending_path() -> Option<String> {
+    let mut args = std::env::args();
+    args.next();
+    for arg in args {
+        if arg.starts_with('-') {
+            continue;
+        }
+        if Path::new(&arg).exists() {
+            return Some(arg);
+        }
+    }
+    None
+}
+
+/// 取出（并清空）启动时待打开的外部文件路径；无则返回 `None`。
+#[tauri::command]
+fn take_pending_open(state: tauri::State<'_, PendingOpen>) -> Result<Option<String>, String> {
+    Ok(state.0.lock().map_err(|e| e.to_string())?.take())
+}
 
 fn now_secs() -> i64 {
     SystemTime::now()
@@ -391,6 +417,7 @@ pub fn run() {
                 .join("vine-reader.db");
             let db = DbState::open(&db_path)?;
             app.manage(db);
+            app.manage(PendingOpen(Mutex::new(extract_pending_path())));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -412,7 +439,8 @@ pub fn run() {
             import_library,
             add_paths,
             diagnostic_info,
-            export_diagnostic
+            export_diagnostic,
+            take_pending_open
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

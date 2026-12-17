@@ -4,6 +4,7 @@ import type { View } from "./types/view";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
 import { call, isTauri } from "./lib/tauri";
+import { addPaths } from "./lib/books";
 import type { BookMeta } from "./types/book";
 import { getTheme, resolveTheme, setTheme, type ThemeMode } from "./lib/settings";
 
@@ -53,7 +54,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void refreshBooks();
+    void (async () => {
+      await refreshBooks();
+      if (!isTauri()) return;
+      // 双击外部文件 / 命令行传入：先入库，再自动打开对应条目。
+      try {
+        const pending = await call<string | null>("take_pending_open");
+        if (!pending) return;
+        const added = await addPaths([pending]);
+        const target = added.find((b) => b.filePath === pending);
+        if (target) openBook(target);
+      } catch {
+        // 启动参数读取失败不阻断书架。
+      }
+    })();
   }, [refreshBooks]);
 
   const openBook = (book: BookMeta) => {

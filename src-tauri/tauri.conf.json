@@ -34,6 +34,50 @@
     "active": true,
     "targets": "all",
     "category": "Books",
+    "fileAssociations": [
+      {
+        "ext": ["epub"],
+        "mimeType": "application/epub+zip",
+        "name": "EPUB 电子书",
+        "description": "EPUB 电子书",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["mobi", "azw3", "azw"],
+        "mimeType": "application/x-mobipocket-ebook",
+        "name": "Kindle / MOBI 电子书",
+        "description": "MOBI / AZW 电子书",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["fb2", "fbz"],
+        "mimeType": "application/x-fictionbook+xml",
+        "name": "FB2 电子书",
+        "description": "FictionBook 电子书",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["pdf"],
+        "mimeType": "application/pdf",
+        "name": "PDF 文档",
+        "description": "PDF 电子书 / 文档",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["txt"],
+        "mimeType": "text/plain",
+        "name": "纯文本",
+        "description": "纯文本文档",
+        "role": "Viewer"
+      },
+      {
+        "ext": ["cbz", "zip", "cbt", "tar", "tgz", "cb7", "7z", "cbr", "rar"],
+        "mimeType": "application/x-cbz",
+        "name": "漫画 / 图集压缩包",
+        "description": "漫画书压缩包（CBZ / CBT / CB7 / CBR 等）",
+        "role": "Viewer"
+      }
+    ],
     "shortDescription": "VineReader 本地电子书阅读器 / local e-book reader",
     "longDescription": "VineReader 是一个本地优先、跨平台的电子书阅读器，覆盖散图文件夹、CBZ、加密 CBZ、EPUB、MOBI 等格式；封面与元数据可联网校对并本地缓存，批注默认只存本地、不回写原文件。A local-first cross-platform e-book reader covering image folders, CBZ, encrypted CBZ, EPUB and MOBI, with locally cached metadata/covers and annotations kept off the source files.",
     "icon": [
