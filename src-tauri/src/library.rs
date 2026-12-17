@@ -299,5 +299,5 @@ pub fn safe_file_name(raw: &str) -> String {
     s
 }
 
-/// 封面图片允许的扩展名白名单。
-pub const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif"];
+/// 封面图片允许的扩展名白名单；与散图可读清单保持一致。
+pub const COVER_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
