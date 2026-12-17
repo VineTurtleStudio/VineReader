@@ -269,6 +269,9 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
         >
           {exporting ? "导出中…" : "导出备份"}
         </button>
+        <span className="shelf-count" aria-label="书库条目数">
+          共 {visible.length} 本
+        </span>
       </section>
 
       <section className="shelf-grid" aria-label="书架">
