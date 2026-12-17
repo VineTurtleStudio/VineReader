@@ -11,6 +11,11 @@
 /out/
 /release/
 
+# TypeScript 增量构建缓存与 tsc 编译出的配置产物
+*.tsbuildinfo
+vite.config.js
+vite.config.d.ts
+
 # Environment / secrets
 .env
 

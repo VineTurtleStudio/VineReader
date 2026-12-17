@@ -2,39 +2,45 @@
 
 > 本地优先、跨平台的电子书阅读器 —— 覆盖散图文件夹、CBZ、加密 CBZ、EPUB、MOBI，封面与元数据联网校对并本地缓存，批注默认只存本地、不回写原文件。
 
-`VineTurtleStudio` · `本地阅读器` · `Tauri 2 + Rust`
+`VineTurtleStudio` · `本地阅读器` · `Tauri 2 + Rust + React`
 
 ---
 
 ## 状态
 
-- **当前阶段**：P0 原型骨架（壳与目录已搭好，内核与阅读功能待接入）。
+- **当前阶段**：P0 原型骨架（Tauri 壳 + React/Vite/TS 前端骨架已搭好并可编译起窗，阅读器内核与书库功能待接入）。
 - **版本**：0.1.0
 - **目标平台**：Windows / macOS / Linux。
+- **分发口径**：开源分发（MIT）。
 
 ## 环境要求
 
 | 依赖 | 版本 | 说明 |
 |---|---|---|
 | Rust | ≥ 1.77 | Tauri 2 要求（Windows 用 MSVC 工具链） |
-| Node.js | ≥ 18 | 配合 pnpm 跑 Tauri CLI 脚本（本机 Node 22 / pnpm 12） |
+| Node.js | ≥ 18 | 配合 pnpm 跑 Vite 与 Tauri CLI（本机 Node 22 / pnpm 12） |
+| pnpm | ≥ 10 | 前端包管理；构建放行名单见 `pnpm-workspace.yaml` |
 | Tauri CLI | 2.x | 本地 devDependency `@tauri-apps/cli@^2` |
 
-Windows 还需 WebView2 与 MSVC 生成工具；Linux 需 `libwebkit2gtk-4.1-dev` 等常规依赖；macOS 需 Xcode 命令行工具。
+前端栈：React 18 + Vite 5 + TypeScript 5，不引入重型组件库，按需自绘以控制包体与内存。
 
 ## 构建与运行
 
 ```bash
-pnpm install        # 安装本地 Tauri CLI
+pnpm install            # 安装前端依赖与本地 Tauri CLI
 
-pnpm dev            # 开发模式启动
-pnpm build          # 打包当前平台全部目标
-pnpm build:windows  # Windows NSIS（x86_64-pc-windows-msvc）
-pnpm build:linux    # Linux deb + AppImage
-pnpm build:macos    # macOS app + dmg（Apple Silicon）
+pnpm dev                # 开发模式（先起 Vite dev server，再起 Tauri 窗口）
+pnpm dev:frontend       # 仅起前端 Vite（浏览器预览，无后端能力）
+pnpm build:frontend     # 前端类型检查 + 生产打包到 dist/
+pnpm build              # 打包当前平台全部目标
+pnpm build:windows      # Windows NSIS（x86_64-pc-windows-msvc）
+pnpm build:linux        # Linux deb + AppImage
+pnpm build:macos        # macOS app + dmg（Apple Silicon）
 ```
 
-> 图标：首次打包前用 `pnpm tauri icon <图标源图>` 在 `src-tauri/icons/` 生成各平台图标；仓库不内置二进制图标。
+> 图标：首次打包前用 `pnpm tauri icon <图标源图>` 在 `src-tauri/icons/` 生成各平台图标；仓库已内置一套占位图标。
+
+Windows 还需 WebView2 与 MSVC 生成工具；Linux 需 `libwebkit2gtk-4.1-dev` 等常规依赖；macOS 需 Xcode 命令行工具。
 
 ## 一期目标格式
 
@@ -53,10 +59,14 @@ pnpm build:macos    # macOS app + dmg（Apple Silicon）
 ## 目录结构
 
 ```
-src/                       前端（当前为原生占位，零打包器）
-  index.html               主窗口
-  styles.css               基础样式与主题变量
-  main.js                  前端入口
+src/                       前端（React 18 + Vite + TypeScript）
+  main.tsx                 应用入口
+  App.tsx                  视图切换与全局布局
+  pages/                   书架页 / 阅读器页
+  components/              通用组件（顶栏等）
+  lib/                     Tauri 调用封装
+  types/                   共享类型定义
+  styles/                  全局样式与主题变量（明暗双色）
 src-tauri/
   src/lib.rs               Tauri 入口、命令注册、状态管理
   src/main.rs              二进制入口
@@ -72,10 +82,13 @@ docs/                      方案与调研基线文档
 - 解密走后端唯一入口，资源经受控通道交付 WebView；Tauri 权限按最小化声明，前端传入路径做白名单校验与路径规范化。
 - 用户资产（进度 / 书签 / 批注 / 偏好）按可导出结构设计；备份不包含解密正文，口令不写明文。
 
-## 待决项（P0 前定案）
+## 已定口径
 
-1. **授权口径**：是否开源分发、是否后续商用 —— 影响代码公开范围、许可声明呈现与后续组件授权红线。
-2. **前端形态**：当前骨架为最轻量原生占位；是否引入 TypeScript + 框架，在 P0 原型阶段结合开发体验再定。
+- **分发**：开源分发，代码以 MIT 发布；第三方组件许可证见 `THIRD_PARTY_NOTICES.md`。
+- **前端**：React 18 + Vite 5 + TypeScript 5；不引重型组件库，按需自绘。
+- **后端**：Rust + Tauri 2，命令在后端注册，前端经统一封装调用。
+
+> 后续接入 LGPL 类组件（如 7z / unrar 解压）时，再单独评估动态链接与再分发义务。
 
 ## 方案基线
 

@@ -9,7 +9,11 @@
 | 组件 | 用途 | 许可证 | 备注 |
 |---|---|---|---|
 | Tauri 2 | 桌面应用壳（Rust + WebView） | MIT | 框架本体，含构建工具链 |
+| React / React DOM | 前端 UI 运行时 | MIT | 随前端产物分发 |
+| @tauri-apps/api | 前端调用 Tauri 核心能力的封装 | MIT / Apache-2.0 | 与 Rust 侧插件对应 |
 | serde / serde_json | 序列化与 IPC 数据结构 | MIT / Apache-2.0 | Rust 生态标准库 |
+
+> 构建工具（Vite、TypeScript、@vitejs/plugin-react）仅用于开发期打包，不随应用产物分发。
 
 ## 阅读器 / 解析内核（一期）
 
@@ -31,6 +35,6 @@
 - **MuPDF.js**：AGPL 或付费商业授权，一期不引入；PDF 走 PDF.js。
 - 任何商业 / 私有 DRM 的解密、绕过、密钥推导与密码爆破组件。
 
-## 许可证口径（待 P0 前定案）
+## 许可证口径（已定案）
 
-产品是否开源分发、是否后续商用，需在原型前确定。上表 MIT / Apache / BSD / LGPL 组件对开源与闭源分发均兼容，但需保留许可声明；LGPL 组件的动态链接与再分发义务需在接入时单独评估。
+产品**开源分发**，代码以 MIT 发布。上表 MIT / Apache / BSD / LGPL 组件均兼容开源再分发，但需保留许可声明；后续接入 LGPL 组件时，其动态链接与再分发义务需在接入时单独评估。

@@ -4,7 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.vineturtle.vinereader",
   "build": {
-    "frontendDist": "../src"
+    "frontendDist": "../dist",
+    "beforeDevCommand": "pnpm dev:frontend",
+    "beforeBuildCommand": "pnpm build:frontend"
   },
   "app": {
     "withGlobalTauri": true,

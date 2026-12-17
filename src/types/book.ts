@@ -1,0 +1,23 @@
+/** 书库条目元数据（与后端 SQLite 记录对应，字段以方案第 8 章为准）。 */
+export interface BookMeta {
+  id: string;
+  title: string;
+  author: string;
+  /** 文件格式：folder / cbz / cbr / cb7 / epub / mobi / azw3 / fb2 / pdf / txt ... */
+  format: string;
+  /** 本地封面缓存路径或在线封面缓存地址；无封面时为 null。 */
+  coverPath: string | null;
+  /** 源文件绝对路径（批注不回写该文件）。 */
+  filePath: string;
+  /** 阅读进度 0–1。 */
+  progress: number;
+  addedAt: number;
+}
+
+/** 阅读器内定位信息（章节 / 页码 / 锚点），批注定位复用。 */
+export interface ReadingLocation {
+  bookId: string;
+  chapterId?: string;
+  position: number;
+  anchor?: string;
+}
