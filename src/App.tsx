@@ -89,6 +89,7 @@ export default function App() {
             onCoverSaved={handleCoverSaved}
             onProgress={handleProgress}
             onMetadataApplied={refreshBooks}
+            theme={theme}
           />
         )}
       </main>

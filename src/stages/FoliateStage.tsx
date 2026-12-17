@@ -23,8 +23,10 @@ import {
   LINE_HEIGHT_STEPS,
   getReadFontSize,
   getReadLineHeight,
+  resolveTheme,
   setReadFontSize,
   setReadLineHeight,
+  type ThemeMode,
 } from "../lib/settings";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
@@ -32,6 +34,8 @@ const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
 
 interface FoliateStageProps {
   book: BookMeta;
+  /** 当前主题模式，决定正文明暗配色。 */
+  theme: ThemeMode;
   /** 封面提取并缓存成功后回调，便于回书架刷新封面。 */
   onCoverSaved?: (bookId: string, coverPath: string) => void;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
@@ -42,20 +46,25 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
-/** 把字号 / 行距注入当前文字书样式；失败不阻断阅读。 */
+/** 把字号 / 行距 / 正文明暗配色注入当前文字书样式；失败不阻断阅读。 */
 function applyTypography(
   view: FoliateViewHandle,
   px: number,
   lineHeight: number,
+  dark: boolean,
 ): void {
   try {
-    view.renderer?.setStyles?.(`body { font-size: ${px}px; line-height: ${lineHeight}; }`);
+    const bg = dark ? "#1c1a17" : "#f6f4ef";
+    const fg = dark ? "#ece6da" : "#26221c";
+    view.renderer?.setStyles?.(
+      `body { font-size: ${px}px; line-height: ${lineHeight}; background: ${bg}; color: ${fg}; }`,
+    );
   } catch {
     // 样式注入失败沿用内核默认排版。
   }
 }
 
-export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNavReady }: FoliateStageProps) {
+export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewReady, onNavReady }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +87,9 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   fontSizeRef.current = fontSize;
   const lineHeightRef = useRef(lineHeight);
   lineHeightRef.current = lineHeight;
+  const dark = resolveTheme(theme) === "dark";
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
 
   useEffect(() => {
     let cancelled = false;
@@ -158,7 +170,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
           const handler = () => setSelection(readFoliateSelection(view));
           doc.addEventListener("mouseup", handler);
           docHandlers.push({ doc, handler });
-          applyTypography(view, fontSizeRef.current, lineHeightRef.current);
+          applyTypography(view, fontSizeRef.current, lineHeightRef.current, darkRef.current);
         };
         view.addEventListener("load", loadHandler);
 
@@ -189,11 +201,11 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
     };
   }, [book.filePath, book.id]);
 
-  // 字号 / 行距档位变化时重新注入当前章节样式。
+  // 字号 / 行距 / 主题变化时重新注入当前章节样式。
   useEffect(() => {
     const view = viewRef.current;
-    if (view) applyTypography(view, fontSize, lineHeight);
-  }, [fontSize, lineHeight]);
+    if (view) applyTypography(view, fontSize, lineHeight, dark);
+  }, [fontSize, lineHeight, dark]);
 
   const stepFontSize = (dir: 1 | -1) => {
     const current = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);

@@ -9,6 +9,7 @@ import { ArchiveStage } from "../stages/ArchiveStage";
 import { TxtStage } from "../stages/TxtStage";
 import { AnnotationPanel } from "../components/AnnotationPanel";
 import { MetadataPanel } from "../components/MetadataPanel";
+import type { ThemeMode } from "../lib/settings";
 
 type Panel = "none" | "annotations" | "metadata";
 
@@ -19,6 +20,8 @@ interface ReaderPageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 元数据回填成功后回调，便于刷新书架。 */
   onMetadataApplied?: () => void;
+  /** 当前主题模式，透传给文字书阶段做正文配色。 */
+  theme: ThemeMode;
 }
 
 export function ReaderPage({
@@ -27,6 +30,7 @@ export function ReaderPage({
   onCoverSaved,
   onProgress,
   onMetadataApplied,
+  theme,
 }: ReaderPageProps) {
   const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
@@ -129,6 +133,7 @@ export function ReaderPage({
           ) : (
             <FoliateStage
               book={book}
+              theme={theme}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
               onNavReady={(nav) => {
