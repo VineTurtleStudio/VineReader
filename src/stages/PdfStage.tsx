@@ -169,6 +169,45 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
     };
   }, [numPages, index, book.id, zoom]);
 
+  // 兜底：恢复进度跳到靠后页时，离屏渲染首页截封面，避免书架缺封面。
+  useEffect(() => {
+    const doc = docRef.current;
+    if (!doc || coverSavedRef.current) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const page = await doc.getPage(1);
+        const viewport = page.getViewport({ scale: 1.2 });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.floor(viewport.width);
+        canvas.height = Math.floor(viewport.height);
+        const task = page.render({ canvas, viewport });
+        await task.promise;
+        if (cancelled) return;
+        canvas.toBlob(async (blob) => {
+          if (!blob || coverSavedRef.current) return;
+          coverSavedRef.current = true;
+          try {
+            const buf = new Uint8Array(await blob.arrayBuffer());
+            const path = await call<string>("save_cover", {
+              bookId: book.id,
+              bytes: Array.from(buf),
+              ext: extFromBlob(blob),
+            });
+            onCoverRef.current?.(book.id, path);
+          } catch {
+            // 封面提取失败不阻断阅读。
+          }
+        }, "image/png");
+      } catch {
+        // 首页渲染失败进入对应页时不再重试。
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [numPages, book.id]);
+
   // 页码变化时回写阅读进度（当前页 / 总页数）
   useEffect(() => {
     if (!numPages) return;
