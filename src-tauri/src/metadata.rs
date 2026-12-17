@@ -179,6 +179,8 @@ pub fn download_cover(url: &str) -> Result<(Vec<u8>, String), String> {
         .to_string();
     let bytes = resp
         .into_body()
+        .with_config()
+        .limit((COVER_MAX_BYTES + 1) as u64)
         .read_to_vec()
         .map_err(|e| e.to_string())?;
     if bytes.len() > COVER_MAX_BYTES {
