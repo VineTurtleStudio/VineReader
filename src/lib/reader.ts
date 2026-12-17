@@ -111,9 +111,27 @@ export interface FolitateMetadata {
 
 /** 读取本地文件为 File。P0 经 JSON 字节数组传输，后续按需换二进制通道。 */
 export async function readBookFile(filePath: string): Promise<File> {
-  const bytes = await call<number[]>("read_file_bytes", { path: filePath });
+  const raw = await call<unknown>("read_file_bytes", { path: filePath });
+  const bytes = bytesToUint8(raw);
   const name = filePath.split(/[\\/]/).pop() ?? "book";
-  return new File([Uint8Array.from(bytes)], name, { type: inferMime(name) });
+  return new File([bytes], name, { type: inferMime(name) });
+}
+
+/**
+ * 把后端返回的字节载荷统一转成 Uint8Array。
+ * 兼容 number[]（JSON 数组）、Uint8Array / ArrayBuffer（二进制通道预留）与 base64 字符串。
+ * 集中在此处，避免各阶段重复逐字节构造。
+ */
+export function bytesToUint8(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) return raw;
+  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
+  if (typeof raw === "string") {
+    return Uint8Array.from(atob(raw), (ch) => ch.charCodeAt(0));
+  }
+  if (Array.isArray(raw)) {
+    return Uint8Array.from(raw as number[]);
+  }
+  return new Uint8Array();
 }
 
 function inferMime(name: string): string {

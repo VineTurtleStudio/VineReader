@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
+import { bytesToUint8 } from "../lib/reader";
 import { getReadFontSize, getReadLineHeight } from "../lib/settings";
 
 interface TxtStageProps {
@@ -27,6 +28,7 @@ const BATCH = 60;
 export function TxtStage({ book, onProgress }: TxtStageProps) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(BATCH);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
@@ -50,12 +52,14 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
   useEffect(() => {
     let cancelled = false;
     setError(null);
-    call<number[]>("read_file_bytes", { path: book.filePath })
-      .then((bytes) => {
+    setLoading(true);
+    call<unknown>("read_file_bytes", { path: book.filePath })
+      .then((raw) => {
         if (cancelled) return;
         restoredRef.current = false;
-        const decoded = decodeBytes(Uint8Array.from(bytes));
+        const decoded = decodeBytes(bytesToUint8(raw));
         setText(decoded);
+        setLoading(false);
         // 重新打开时定位到上次读到的段落；先把批次加载到覆盖目标段落。
         const saved = book.progress;
         const total = decoded.split(/\r?\n/).length;
@@ -67,6 +71,7 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
         }
       })
       .catch((e) => {
+        setLoading(false);
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       });
     return () => {
@@ -120,7 +125,8 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
           打开文本失败：{error}
         </div>
       )}
-      {!error && (
+      {!error && loading && <div className="stage-empty">正在打开文本…</div>}
+      {!error && !loading && (
         <div
           ref={scrollRef}
           className="txt-scroll"

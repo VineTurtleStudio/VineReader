@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
+import { bytesToUint8 } from "../lib/reader";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
 import { useImageZoom } from "../lib/useImageZoom";
@@ -47,6 +48,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [listing, setListing] = useState(true);
   const [needsPassword, setNeedsPassword] = useState(false);
   const [passwordError, setPasswordError] = useState(false);
   const [password, setPassword] = useState<string | null>(null);
@@ -70,6 +72,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     let cancelled = false;
     setError(null);
     setPasswordError(false);
+    setListing(true);
 
     call<string[]>("list_archive_images", { path: book.filePath, password })
       .then((list) => {
@@ -97,6 +100,9 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
         } else {
           setError(msg);
         }
+      })
+      .finally(() => {
+        if (!cancelled) setListing(false);
       });
 
     return () => {
@@ -126,7 +132,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
             password,
           });
           if (cancelled) return;
-          bytes = Uint8Array.from(raw);
+          bytes = bytesToUint8(raw);
           bytesCache.current.set(name, bytes);
         }
         const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
@@ -196,7 +202,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
           password,
         });
         if (cancelled) return;
-        bytes = Uint8Array.from(raw);
+        bytes = bytesToUint8(raw);
         bytesCache.current.set(first, bytes);
       }
       coverSavedRef.current = true;
@@ -238,7 +244,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
               password,
             });
             if (cancelled) return;
-            bytes = Uint8Array.from(raw);
+            bytes = bytesToUint8(raw);
             bytesCache.current.set(name, bytes);
           }
           const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
@@ -321,11 +327,15 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
         </form>
       )}
 
-      {!needsPassword && !error && images.length === 0 && (
+      {!needsPassword && !error && listing && (
+        <div className="stage-empty">正在读取压缩包…</div>
+      )}
+
+      {!needsPassword && !error && !listing && images.length === 0 && (
         <div className="stage-empty">压缩包内未识别到图片</div>
       )}
 
-      {!needsPassword && !error && images.length > 0 && (
+      {!needsPassword && !error && !listing && images.length > 0 && (
         <>
           <div className={`stage-canvas${spread ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
             {visible.map((i) => {

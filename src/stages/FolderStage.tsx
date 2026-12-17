@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/tauri";
+import { bytesToUint8 } from "../lib/reader";
 import type { BookMeta } from "../types/book";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
@@ -35,6 +36,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [listing, setListing] = useState(true);
   const [spread, setSpread] = useState(false);
   /** 缓存命中后触发重渲染的内部计数。 */
   const [, setTick] = useState(0);
@@ -47,6 +49,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   useEffect(() => {
     let cancelled = false;
     setError(null);
+    setListing(true);
     call<string[]>("list_directory_images", { dir: book.filePath })
       .then((list) => {
         if (cancelled) return;
@@ -59,6 +62,9 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (!cancelled) setListing(false);
       });
     return () => {
       cancelled = true;
@@ -83,7 +89,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
           const raw = await call<number[]>("read_file_bytes", { path });
           if (cancelled) return;
           const blob = await downsampleBlob(
-            new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }),
+            new Blob([bytesToUint8(raw)], { type: mimeByPath(path) }),
           );
           urlCache.current.set(path, URL.createObjectURL(blob));
           setTick((t) => t + 1);
@@ -131,7 +137,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
           const raw = await call<number[]>("read_file_bytes", { path });
           if (cancelled) return;
           const blob = await downsampleBlob(
-            new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }),
+            new Blob([bytesToUint8(raw)], { type: mimeByPath(path) }),
           );
           urlCache.current.set(path, URL.createObjectURL(blob));
           setTick((t) => t + 1);
@@ -186,10 +192,11 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
           打开图集失败：{error}
         </div>
       )}
-      {!error && images.length === 0 && (
+      {!error && listing && <div className="stage-empty">正在读取文件夹…</div>}
+      {!error && !listing && images.length === 0 && (
         <div className="stage-empty">该文件夹内未识别到图片</div>
       )}
-      {!error && images.length > 0 && (
+      {!error && !listing && images.length > 0 && (
         <>
           <div className={`stage-canvas${spread ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
             {visible.map((i) => {

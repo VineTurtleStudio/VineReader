@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
-import { extFromBlob } from "../lib/reader";
+import { bytesToUint8, extFromBlob } from "../lib/reader";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { StageNav } from "../types/view";
 
@@ -68,9 +68,9 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       if (cancelled) return;
 
       if (!bytesRef.current || bytesPathRef.current !== book.filePath) {
-        const bytes = await call<number[]>("read_file_bytes", { path: book.filePath });
+        const bytes = await call<unknown>("read_file_bytes", { path: book.filePath });
         if (cancelled) return;
-        bytesRef.current = Uint8Array.from(bytes);
+        bytesRef.current = bytesToUint8(bytes);
         bytesPathRef.current = book.filePath;
       }
 

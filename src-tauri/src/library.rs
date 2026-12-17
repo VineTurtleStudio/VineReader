@@ -103,13 +103,11 @@ fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
         }
     }
 
-    // 目录内还可能嵌套书或图片，递归判断一次。
+    // 目录内还可能嵌套书或图片；一次递归探测同时返回两类标志，避免 book 探测失败后再 image 探测重复遍历子树。
     for sub in &subdirs {
-        if dir_contains_book(sub) {
-            has_book = true;
-        } else if dir_contains_image(sub) {
-            has_image = true;
-        }
+        let (b, i) = probe_subtree(sub);
+        has_book |= b;
+        has_image |= i;
     }
 
     if has_book {
@@ -128,42 +126,33 @@ fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
     }
 }
 
-fn dir_contains_book(dir: &Path) -> bool {
+/// 递归探测子树是否含受支持电子书 / 图片；单次遍历同时给出两类标志，供扫描归集判定。
+fn probe_subtree(dir: &Path) -> (bool, bool) {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return false;
+        return (false, false);
     };
+    let mut has_book = false;
+    let mut has_image = false;
     for item in read_dir.flatten() {
         let path = item.path();
         let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
         if path.is_dir() {
-            if !is_hidden_dir(name) && dir_contains_book(&path) {
-                return true;
+            if !is_hidden_dir(name) {
+                let (b, i) = probe_subtree(&path);
+                has_book |= b;
+                has_image |= i;
             }
-        } else if !is_ignore_file(name) && detect_format(&path).is_some() {
-            return true;
-        }
-    }
-    false
-}
-
-fn dir_contains_image(dir: &Path) -> bool {
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return false;
-    };
-    for item in read_dir.flatten() {
-        let path = item.path();
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
-        if path.is_dir() {
-            if !is_hidden_dir(name) && dir_contains_image(&path) {
-                return true;
-            }
-        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-            if !is_ignore_file(name) && is_image_ext(&ext.to_lowercase()) {
-                return true;
+        } else if !is_ignore_file(name) {
+            if detect_format(&path).is_some() {
+                has_book = true;
+            } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+                if is_image_ext(&ext.to_lowercase()) {
+                    has_image = true;
+                }
             }
         }
     }
-    false
+    (has_book, has_image)
 }
 
 pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {

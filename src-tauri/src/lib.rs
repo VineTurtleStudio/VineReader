@@ -55,11 +55,10 @@ fn ingest_entry(
 ) -> Result<(), String> {
     entry.source_id = source_id.to_string();
 
-    // 散图文件夹：把首张图复制进封面缓存目录，书架经 asset 协议读取缓存。
+    // 散图文件夹：归集时已算出首张图路径，直接复制进封面缓存目录，书架经 asset 协议读取缓存。
     if entry.format == "folder" {
-        let src = library::normalize_path(&entry.file_path);
-        if let Some(image) = library::first_image(&src) {
-            if let Ok(cached) = state.cache_copy_cover(&entry.id, &image) {
+        if let Some(src_image) = entry.cover_path.clone() {
+            if let Ok(cached) = state.cache_copy_cover(&entry.id, &Path::new(&src_image)) {
                 entry.cover_path = Some(cached);
             }
         }
@@ -170,6 +169,10 @@ fn ensure_tracked(state: &tauri::State<'_, DbState>, raw: &str) -> Result<(), St
     Ok(())
 }
 
+/// 直读整本电子书（PDF / EPUB / MOBI 等）的字节上限：超过则明确报错，避免超大文件
+/// 经 IPC 序列化与前端解析把主线程 / 内存压垮。压缩包单条目另有更小上限。
+const BOOK_FILE_MAX_BYTES: u64 = 300 * 1024 * 1024;
+
 /// 读取本地文件的全部字节，供前端内核（foliate-js / PDF.js）加载。
 /// 仅允许读取书库已登记条目；路径经白名单与穿越校验。
 #[tauri::command]
@@ -181,6 +184,10 @@ fn read_file_bytes(
     let p = library::normalize_path(&path);
     if !p.is_file() {
         return Err("文件不存在或不可读".to_string());
+    }
+    let meta = p.metadata().map_err(|e| e.to_string())?;
+    if meta.len() > BOOK_FILE_MAX_BYTES {
+        return Err("文件过大（超过 300MB），当前版本暂不打开".to_string());
     }
     std::fs::read(&p).map_err(|e| e.to_string())
 }

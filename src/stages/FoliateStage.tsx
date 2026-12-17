@@ -75,6 +75,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [meta, setMeta] = useState<{ title: string; author: string } | null>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [tocHref, setTocHref] = useState("");
@@ -124,6 +125,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
     if (!container) return;
 
     setError(null);
+    setLoading(true);
 
     const saveCover = async (bookId: string, cover: Blob) => {
       try {
@@ -225,9 +227,11 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
         setToc(flattenToc(view.book?.toc));
         setTocHref("");
+        setLoading(false);
         const cover = await view.book?.getCover?.();
         if (cover && cover.size > 0) void saveCover(book.id, cover);
       } catch (e) {
+        setLoading(false);
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
       }
     })();
@@ -338,7 +342,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
             : `打开失败：${error}`}
         </div>
       )}
-      {!error && (
+      {!error && loading && <div className="stage-empty">正在打开书籍…</div>}
+      {!error && !loading && (
         <>
           {selection && (
             <div className="selection-bar">
