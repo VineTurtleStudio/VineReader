@@ -72,6 +72,14 @@ function ThemeIcon({ mode }: { mode: ThemeMode }) {
       </svg>
     );
   }
+  if (mode === "contrast") {
+    return (
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+        <circle cx="10" cy="10" r="6.5" stroke="currentColor" strokeWidth="1.6" />
+        <path d="M10 3.5a6.5 6.5 0 0 1 0 13Z" fill="currentColor" stroke="none" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
       <rect x="3" y="4.5" width="14" height="9" rx="1.6" stroke="currentColor" strokeWidth="1.6" />
@@ -84,6 +92,7 @@ const THEME_LABEL: Record<ThemeMode, string> = {
   auto: "跟随系统",
   light: "浅色",
   dark: "深色",
+  contrast: "高对比",
 };
 
 /** 左侧功能栏：品牌区 + 垂直导航 + 底部状态，布局参考桌面客户端常见竖栏。 */

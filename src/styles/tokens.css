@@ -22,3 +22,16 @@
   --accent-strong: #8fbf8e;
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
+
+/* 高对比：纯黑白底、强边框、深青蓝强调，弱化阴影。 */
+[data-theme="contrast"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f0f0f0;
+  --text: #000000;
+  --text-muted: #1a1a1a;
+  --line: #000000;
+  --accent: #005a9c;
+  --accent-strong: #003f73;
+  --shadow: none;
+}

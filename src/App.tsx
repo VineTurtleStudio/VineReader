@@ -7,8 +7,8 @@ import { call, isTauri } from "./lib/tauri";
 import type { BookMeta } from "./types/book";
 import { getTheme, resolveTheme, setTheme, type ThemeMode } from "./lib/settings";
 
-/** 主题三态循环顺序。 */
-const THEME_ORDER: ThemeMode[] = ["auto", "light", "dark"];
+/** 主题循环顺序：跟随系统 → 浅色 → 深色 → 高对比。 */
+const THEME_ORDER: ThemeMode[] = ["auto", "light", "dark", "contrast"];
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");

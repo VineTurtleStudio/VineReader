@@ -28,6 +28,7 @@ import {
   resolveTheme,
   setReadFontSize,
   setReadLineHeight,
+  type ResolvedTheme,
   type ThemeMode,
 } from "../lib/settings";
 
@@ -48,16 +49,20 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
-/** 把字号 / 行距 / 正文明暗配色注入当前文字书样式；失败不阻断阅读。 */
+/** 把字号 / 行距 / 正文配色注入当前文字书样式；失败不阻断阅读。 */
 function applyTypography(
   view: FoliateViewHandle,
   px: number,
   lineHeight: number,
-  dark: boolean,
+  resolved: ResolvedTheme,
 ): void {
   try {
-    const bg = dark ? "#1c1a17" : "#f6f4ef";
-    const fg = dark ? "#ece6da" : "#26221c";
+    const palette: Record<ResolvedTheme, { bg: string; fg: string }> = {
+      light: { bg: "#f6f4ef", fg: "#26221c" },
+      dark: { bg: "#1c1a17", fg: "#ece6da" },
+      contrast: { bg: "#ffffff", fg: "#000000" },
+    };
+    const { bg, fg } = palette[resolved];
     view.renderer?.setStyles?.(
       `body { font-size: ${px}px; line-height: ${lineHeight}; background: ${bg}; color: ${fg}; }`,
     );
@@ -94,9 +99,9 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   fontSizeRef.current = fontSize;
   const lineHeightRef = useRef(lineHeight);
   lineHeightRef.current = lineHeight;
-  const dark = resolveTheme(theme) === "dark";
-  const darkRef = useRef(dark);
-  darkRef.current = dark;
+  const resolved = resolveTheme(theme);
+  const resolvedRef = useRef(resolved);
+  resolvedRef.current = resolved;
 
   useEffect(() => {
     let cancelled = false;
@@ -177,7 +182,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
           const handler = () => setSelection(readFoliateSelection(view));
           doc.addEventListener("mouseup", handler);
           docHandlers.push({ doc, handler });
-          applyTypography(view, fontSizeRef.current, lineHeightRef.current, darkRef.current);
+          applyTypography(view, fontSizeRef.current, lineHeightRef.current, resolvedRef.current);
         };
         view.addEventListener("load", loadHandler);
 
@@ -223,8 +228,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   // 字号 / 行距 / 主题变化时重新注入当前章节样式。
   useEffect(() => {
     const view = viewRef.current;
-    if (view) applyTypography(view, fontSize, lineHeight, dark);
-  }, [fontSize, lineHeight, dark]);
+    if (view) applyTypography(view, fontSize, lineHeight, resolved);
+  }, [fontSize, lineHeight, resolved]);
 
   const stepFontSize = (dir: 1 | -1) => {
     const current = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
