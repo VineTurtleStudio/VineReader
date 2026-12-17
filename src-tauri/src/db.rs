@@ -223,7 +223,8 @@ impl DbState {
     }
 
     /// 读取某一条书库记录。
-    pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+    pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
                 r#"
