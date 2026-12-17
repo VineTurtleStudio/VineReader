@@ -224,15 +224,15 @@ impl DbState {
                 conn.execute(
                     r#"
                     UPDATE books
-                    SET format = ?3, file_path = ?4,
-                        cover_path = COALESCE(cover_path, ?5)
-                    WHERE id = ?1
+                    SET format = ?1, file_path = ?2,
+                        cover_path = COALESCE(cover_path, ?3)
+                    WHERE id = ?4
                     "#,
                     (
-                        &existing_id,
                         &entry.format,
                         &entry.file_path,
                         &entry.cover_path,
+                        &existing_id,
                     ),
                 )
                 .map(|_| ())

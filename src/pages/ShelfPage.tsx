@@ -325,20 +325,36 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => e.preventDefault()}
     >
-      <section className="hero">
-        <h1>本地书库，即将就绪</h1>
-        <p>
-          一期覆盖散图文件夹、CBZ、加密 CBZ、EPUB、MOBI；封面与元数据联网校对并本地缓存，
-          批注默认只存本地、不回写原文件。
-        </p>
-        <div className="hero-actions">
-          <button type="button" className="nav-btn primary" onClick={pickAndScan} disabled={scanning}>
+      <header className="page-head">
+        <div>
+          <h1 className="page-title">书架</h1>
+          <p className="page-sub">
+            {books.length > 0
+              ? `本地书库共 ${books.length} 本 · 源文件只读，批注只存本地`
+              : "本地书库 · 源文件只读，批注只存本地"}
+          </p>
+        </div>
+        <div className="page-head-actions">
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={pickAndScan}
+            disabled={scanning}
+          >
             {scanning ? "扫描中…" : "导入文件夹"}
           </button>
         </div>
-        {error && <p className="shelf-error" role="alert">{error}</p>}
-        {notice && <p className="shelf-notice" role="status">{notice}</p>}
-      </section>
+      </header>
+      {error && (
+        <p className="shelf-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="shelf-notice" role="status">
+          {notice}
+        </p>
+      )}
 
       <section className="shelf-toolbar" aria-label="书库筛选与排序">
         <input
@@ -373,34 +389,41 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
             </option>
           ))}
         </select>
-        <button
-          type="button"
-          className="nav-btn"
-          onClick={importBackup}
-          disabled={importing}
-        >
-          {importing ? "导入中…" : "导入备份"}
-        </button>
-        <button
-          type="button"
-          className="nav-btn"
-          onClick={exportBackup}
-          disabled={exporting}
-        >
-          {exporting ? "导出中…" : "导出备份"}
-        </button>
-        <button
-          type="button"
-          className="nav-btn"
-          onClick={exportDiagnosticInfo}
-          disabled={diagnosing}
-        >
-          {diagnosing ? "导出中…" : "导出诊断"}
-        </button>
-        <span className="shelf-count" aria-label="书库条目数">
-          共 {visible.length} 本
-        </span>
       </section>
+
+      <div className="shelf-bar">
+        <span className="shelf-count" aria-label="书库条目数">
+          {visible.length === books.length
+            ? `共 ${books.length} 本`
+            : `显示 ${visible.length} / 共 ${books.length} 本`}
+        </span>
+        <div className="shelf-bar-actions">
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={importBackup}
+            disabled={importing}
+          >
+            {importing ? "导入中…" : "导入备份"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={exportBackup}
+            disabled={exporting}
+          >
+            {exporting ? "导出中…" : "导出备份"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={exportDiagnosticInfo}
+            disabled={diagnosing}
+          >
+            {diagnosing ? "导出中…" : "导出诊断"}
+          </button>
+        </div>
+      </div>
 
       <section className="shelf-grid" aria-label="书架">
         {visible.length === 0 ? (

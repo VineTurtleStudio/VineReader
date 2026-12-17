@@ -137,7 +137,12 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
 
   return (
     <div className="settings-page">
-      <h1 className="settings-title">设置</h1>
+      <header className="page-head">
+        <div>
+          <h1 className="page-title">设置</h1>
+          <p className="page-sub">外观、排版与本地数据 · 所有改动即时生效</p>
+        </div>
+      </header>
 
       <section className="settings-group">
         <h2 className="settings-subtitle">外观主题</h2>

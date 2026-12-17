@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "identifier": "com.vineturtle.vinereader",
   "build": {
+    "devUrl": "http://localhost:1420",
     "frontendDist": "../dist",
     "beforeDevCommand": "pnpm dev:frontend",
     "beforeBuildCommand": "pnpm build:frontend"

@@ -51,6 +51,13 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
+/** 文字书三套主题的页面配色，画布底色与正文注入共用，保证页与舞台浑然一体。 */
+const PAGE_PALETTE: Record<ResolvedTheme, { bg: string; fg: string; link: string }> = {
+  light: { bg: "#f6f4ef", fg: "#26221c", link: "#477346" },
+  dark: { bg: "#1c1a17", fg: "#ece6da", link: "#8fbf8e" },
+  contrast: { bg: "#ffffff", fg: "#000000", link: "#005a9c" },
+};
+
 /** 把字号 / 行距 / 正文配色注入当前文字书样式；失败不阻断阅读。 */
 function applyTypography(
   view: FoliateViewHandle,
@@ -59,14 +66,22 @@ function applyTypography(
   resolved: ResolvedTheme,
 ): void {
   try {
-    const palette: Record<ResolvedTheme, { bg: string; fg: string }> = {
-      light: { bg: "#f6f4ef", fg: "#26221c" },
-      dark: { bg: "#1c1a17", fg: "#ece6da" },
-      contrast: { bg: "#ffffff", fg: "#000000" },
-    };
-    const { bg, fg } = palette[resolved];
+    const { bg, fg, link } = PAGE_PALETTE[resolved];
+    // 背景必须带 !important：paginator 会把 body 背景改成 none 并把页底交给分页层绘制，
+    // 而分页层捕获的是注入样式的旧背景（常为书内白色），深色主题下会出现“白底浅字”。
+    // 同时覆盖书内自带的深色字 / 浅色底，保证正文在任意主题下可读。
     view.renderer?.setStyles?.(
-      `body { font-size: ${px}px; line-height: ${lineHeight}; background: ${bg}; color: ${fg}; }`,
+      `
+      html { background: ${bg} !important; color-scheme: ${resolved === "dark" ? "dark" : "light"}; }
+      body {
+        font-size: ${px}px;
+        line-height: ${lineHeight};
+        background: ${bg} !important;
+        color: ${fg} !important;
+      }
+      body *:not(a) { color: inherit !important; background-color: transparent !important; }
+      a, a * { color: ${link} !important; }
+      `,
     );
   } catch {
     // 样式注入失败沿用内核默认排版。
@@ -214,13 +229,17 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         if (cancelled) return;
 
         // 重新打开时回到上次阅读位置；进度为 0 / 无效 / 接近末尾时从首页开始。
+        // foliate 的 open() 只完成装载，必须再导航一次才会真正渲染出首屏内容。
         const saved = book.progress;
         if (Number.isFinite(saved) && saved > 0.001 && saved < 0.999) {
           try {
             await view.goToFraction(saved);
           } catch {
-            // 进度锚点失效时沿用首页，不阻断阅读。
+            // 进度锚点失效时回退首页，不阻断阅读。
+            await view.goTo(0);
           }
+        } else {
+          await view.goTo(0);
         }
         if (cancelled) return;
         void restoreHighlights(view);
@@ -245,6 +264,14 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
             phase: "foliate 打开",
             message: msg,
           });
+          // 打开失败时释放内核实例并清空画布，避免残留半渲染内容。
+          try {
+            viewRef.current?.close?.();
+          } catch {
+            // 释放失败不影响错误提示。
+          }
+          viewRef.current = null;
+          container.replaceChildren();
         }
       }
     })();
@@ -348,19 +375,6 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
 
   return (
     <div className="stage-wrap">
-      {error && (
-        <StageError
-          book={book}
-          phase="foliate 打开"
-          message={error}
-          prefix={
-            unsupported
-              ? `「${book.format.toUpperCase()}」暂未接入解析`
-              : "打开失败"
-          }
-        />
-      )}
-      {!error && loading && <div className="stage-empty">正在打开书籍…</div>}
       {!error && !loading && (
         <>
           {selection && (
@@ -423,95 +437,140 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
               )}
             </div>
           )}
-          <div className="stage-canvas" ref={containerRef} />
-          <div className="stage-nav">
-            <button
-              type="button"
-              className="nav-btn"
-              onClick={() => viewRef.current?.goLeft()}
-            >
-              ← 上一页
-            </button>
-            <span className="stage-meta">
-              {meta?.title || book.title}
-              {meta?.author ? ` · ${meta.author}` : book.author ? ` · ${book.author}` : ""}
-            </span>
-            <div className="font-size-group" aria-label="字号调节">
+        </>
+      )}
+      {/* 画布容器始终挂载：foliate-view 必须挂在真实 DOM 上才能打开与排版。
+          加载中 / 失败时仅隐藏（失败时折叠占位），loading 态改为覆盖层，避免首屏容器缺失导致永远停在打开中。 */}
+      <div
+        className="stage-canvas stage-canvas--reader"
+        ref={containerRef}
+        style={{
+          visibility: !error && !loading ? "visible" : "hidden",
+          display: error ? "none" : undefined,
+          background: PAGE_PALETTE[resolved].bg,
+        }}
+        aria-busy={loading}
+      />
+      {error && (
+        <StageError
+          book={book}
+          phase="foliate 打开"
+          message={error}
+          prefix={
+            unsupported
+              ? `「${book.format.toUpperCase()}」暂未接入解析`
+              : "打开失败"
+          }
+        />
+      )}
+      {!error && loading && (
+        <div className="stage-loading" role="status">
+          正在打开书籍…
+        </div>
+      )}
+      {!error && !loading && (
+        <>
+          <div className="stage-nav stage-nav--cols">
+            <div className="stage-nav-main">
               <button
                 type="button"
                 className="nav-btn"
-                aria-label="减小字号"
-                disabled={isMinSize}
-                onClick={() => stepFontSize(-1)}
+                onClick={() => viewRef.current?.goLeft()}
               >
-                A-
+                ← 上一页
               </button>
-              <span className="font-size-value">{fontSize}</span>
+              <span
+                className="stage-meta"
+                title={[
+                  meta?.title || book.title,
+                  meta?.author || book.author,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              >
+                {meta?.title || book.title}
+                {meta?.author ? ` · ${meta.author}` : book.author ? ` · ${book.author}` : ""}
+              </span>
               <button
                 type="button"
                 className="nav-btn"
-                aria-label="增大字号"
-                disabled={isMaxSize}
-                onClick={() => stepFontSize(1)}
+                onClick={() => viewRef.current?.goRight()}
               >
-                A+
+                下一页 →
               </button>
             </div>
-            <div className="font-size-group" aria-label="行距调节">
+            <div className="stage-nav-tools">
+              <div className="tool-group" aria-label="字号调节">
+                <button
+                  type="button"
+                  className="tool-btn"
+                  aria-label="减小字号"
+                  disabled={isMinSize}
+                  onClick={() => stepFontSize(-1)}
+                >
+                  A−
+                </button>
+                <span className="tool-value" title="字号">{fontSize}</span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  aria-label="增大字号"
+                  disabled={isMaxSize}
+                  onClick={() => stepFontSize(1)}
+                >
+                  A+
+                </button>
+              </div>
+              <div className="tool-group" aria-label="行距调节">
+                <span className="tool-label">行距</span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  aria-label="减小行距"
+                  disabled={isMinLine}
+                  onClick={() => stepLineHeight(-1)}
+                >
+                  −
+                </button>
+                <span className="tool-value" title="行距">{lineHeight.toFixed(1)}</span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  aria-label="增大行距"
+                  disabled={isMaxLine}
+                  onClick={() => stepLineHeight(1)}
+                >
+                  +
+                </button>
+              </div>
               <button
                 type="button"
                 className="nav-btn"
-                aria-label="减小行距"
-                disabled={isMinLine}
-                onClick={() => stepLineHeight(-1)}
+                aria-pressed={searchOpen}
+                onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
               >
-                行距-
+                搜索
               </button>
-              <span className="font-size-value">{lineHeight.toFixed(1)}</span>
-              <button
-                type="button"
-                className="nav-btn"
-                aria-label="增大行距"
-                disabled={isMaxLine}
-                onClick={() => stepLineHeight(1)}
-              >
-                行距+
-              </button>
+              {toc.length > 0 && (
+                <select
+                  className="shelf-select tool-select"
+                  value={tocHref}
+                  aria-label="章节目录"
+                  onChange={(e) => {
+                    const href = e.target.value;
+                    setTocHref(href);
+                    void viewRef.current?.goTo(href);
+                  }}
+                >
+                  <option value="">目录</option>
+                  {toc.map((it, i) => (
+                    <option key={i} value={it.href}>
+                      {it.label}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
-            <button
-              type="button"
-              className="nav-btn"
-              aria-pressed={searchOpen}
-              onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
-            >
-              搜索
-            </button>
-            {toc.length > 0 && (
-              <select
-                className="shelf-select"
-                value={tocHref}
-                aria-label="章节目录"
-                onChange={(e) => {
-                  const href = e.target.value;
-                  setTocHref(href);
-                  void viewRef.current?.goTo(href);
-                }}
-              >
-                <option value="">目录</option>
-                {toc.map((it, i) => (
-                  <option key={i} value={it.href}>
-                    {it.label}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              className="nav-btn"
-              onClick={() => viewRef.current?.goRight()}
-            >
-              下一页 →
-            </button>
           </div>
         </>
       )}

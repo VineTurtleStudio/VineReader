@@ -302,8 +302,30 @@ pub fn within_dir(dir: &Path, file: &Path) -> bool {
     f.len() > d.len() && f[..d.len()] == d[..]
 }
 
-/// 把书 ID 规整为安全文件名片段：保留字母数字、`-`、`_`、`.`，其余替换为 `_`，超长截断。
-/// 仅用于封面缓存命名，不参与路径拼接以外的用途。
+/// 按字节上限截断字符串，返回不越过字符边界的切片；用于中文等 UTF-8 文本避免拦腰截断。
+pub fn truncate_on_char_boundary(raw: &str, max_bytes: usize) -> &str {
+    if raw.len() <= max_bytes {
+        return raw;
+    }
+    let mut cut = max_bytes;
+    while cut > 0 && !raw.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    &raw[..cut]
+}
+
+/// 原始 ID 的 32 位 FNV-1a 摘要（十六进制），用于封面缓存名去重，不参与安全校验。
+fn short_hash(raw: &str) -> String {
+    let mut h: u32 = 0x811c_9dc5;
+    for b in raw.as_bytes() {
+        h ^= *b as u32;
+        h = h.wrapping_mul(0x0100_0193);
+    }
+    format!("{:08x}", h)
+}
+
+/// 把书 ID 规整为安全文件名片段：保留字母数字、`-`、`_`、`.`，其余替换为 `_`，超长按字符边界截断并追加哈希后缀。
+/// 仅用于封面缓存命名，不参与路径拼接以外的用途；哈希后缀避免同目录多本书前缀相同时封面互相覆盖。
 pub fn safe_file_name(raw: &str) -> String {
     let mut s: String = raw
         .chars()
@@ -315,8 +337,11 @@ pub fn safe_file_name(raw: &str) -> String {
             }
         })
         .collect();
-    if s.len() > 80 {
-        s.truncate(80);
+    if s.len() > 64 {
+        let cut = truncate_on_char_boundary(&s, 64).len();
+        s.truncate(cut);
+        s.push('_');
+        s.push_str(&short_hash(raw));
     }
     if s.is_empty() {
         s = "cover".to_string();

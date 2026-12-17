@@ -9,6 +9,10 @@
   --accent-strong: #477346;
   --radius: 14px;
   --shadow: 0 6px 20px rgba(60, 50, 30, 0.1);
+  /* 滚动条滑块（与主题协调的细窄胶囊，避免系统亮白样式） */
+  --scrollbar-thumb: rgba(60, 50, 30, 0.24);
+  --scrollbar-thumb-hover: rgba(60, 50, 30, 0.42);
+  color-scheme: light;
 }
 
 [data-theme="dark"] {
@@ -21,6 +25,9 @@
   --accent: #7aae79;
   --accent-strong: #8fbf8e;
   --shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  --scrollbar-thumb: rgba(236, 230, 218, 0.18);
+  --scrollbar-thumb-hover: rgba(236, 230, 218, 0.34);
+  color-scheme: dark;
 }
 
 /* 高对比：纯黑白底、强边框、深青蓝强调，弱化阴影。 */
@@ -34,4 +41,7 @@
   --accent: #005a9c;
   --accent-strong: #003f73;
   --shadow: none;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.55);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.8);
+  color-scheme: light;
 }

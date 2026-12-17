@@ -26,6 +26,8 @@ export interface FoliateSearchHit {
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
 export type FoliateViewHandle = HTMLElement & {
   open(file: File | Blob | string): Promise<void>;
+  /** 释放内核渲染器；部分版本可能未暴露。 */
+  close?: () => void;
   goLeft(): void;
   goRight(): void;
   /** 跳转到目录项 href 或章节索引。 */
@@ -109,7 +111,7 @@ export interface FolitateMetadata {
   language?: unknown;
 }
 
-/** 读取本地文件为 File。P0 经 JSON 字节数组传输，后续按需换二进制通道。 */
+/** 读取本地文件为 File。后端以原始字节（ArrayBuffer）经二进制 IPC 返回。 */
 export async function readBookFile(filePath: string): Promise<File> {
   const raw = await call<unknown>("read_file_bytes", { path: filePath });
   const bytes = bytesToUint8(raw);

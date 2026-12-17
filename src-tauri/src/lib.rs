@@ -8,6 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tauri::ipc::Response;
 use tauri::{Emitter, Manager};
 
 use db::{Annotation, AnnotationInput, DbState, ImportSummary, OpenFailure, SourceEntry};
@@ -113,7 +114,10 @@ fn ingest_entry(
 /// 扫描本地目录，将识别到的条目写入书库，并返回当前书库列表。
 /// 扫描只读源文件，不修改、不回写；路径白名单与越界校验在书库目录接入后补齐。
 #[tauri::command]
-fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<BookEntry>, String> {
+async fn scan_directory(
+    state: tauri::State<'_, DbState>,
+    dir: String,
+) -> Result<Vec<BookEntry>, String> {
     let path = library::normalize_path(&dir);
     if !path.is_dir() {
         return Err("路径不是有效目录".to_string());
@@ -133,7 +137,7 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
 /// 把拖入 / 选择的本地文件或文件夹路径加入书库；不可识别或不存在的路径跳过。
 /// 只读源文件，不修改、不回写；与目录扫描共用同一套指纹重关联与封面缓存。
 #[tauri::command]
-fn add_paths(
+async fn add_paths(
     state: tauri::State<'_, DbState>,
     paths: Vec<String>,
 ) -> Result<Vec<BookEntry>, String> {
@@ -171,7 +175,7 @@ fn add_paths(
 /// 返回当前书库全部条目。
 /// 返回当前书库全部条目；逐条标注源文件 / 目录是否已不存在（仅标注，不自动删除）。
 #[tauri::command]
-fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, String> {
+async fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, String> {
     let mut entries = state.list_books()?;
     for entry in &mut entries {
         entry.missing = !Path::new(&entry.file_path).exists();
@@ -198,10 +202,10 @@ const BOOK_FILE_MAX_BYTES: u64 = 300 * 1024 * 1024;
 /// 读取本地文件的全部字节，供前端内核（foliate-js / PDF.js）加载。
 /// 仅允许读取书库已登记条目；路径经白名单与穿越校验。
 #[tauri::command]
-fn read_file_bytes(
+async fn read_file_bytes(
     state: tauri::State<'_, DbState>,
     path: String,
-) -> Result<Vec<u8>, String> {
+) -> Result<Response, String> {
     ensure_tracked(&state, &path)?;
     let p = library::normalize_path(&path);
     if !p.is_file() {
@@ -216,10 +220,12 @@ fn read_file_bytes(
         eprintln!("[read_file_bytes] 过大：{path} ({} bytes)", meta.len());
         return Err("文件过大（超过 300MB），当前版本暂不打开".to_string());
     }
-    std::fs::read(&p).map_err(|e| {
+    // 以原始字节（ArrayBuffer）经 IPC 返回，避免 JSON 数字数组把大文件序列化 / 解析卡死。
+    let bytes = std::fs::read(&p).map_err(|e| {
         eprintln!("[read_file_bytes] 读取失败：{path} -> {e}");
         e.to_string()
-    })
+    })?;
+    Ok(Response::new(bytes))
 }
 
 /// 列出散图文件夹内按自然排序的图片路径，供漫画/图集阶段渲染。
@@ -342,21 +348,22 @@ fn list_archive_images(
 
 /// 读取压缩包内指定条目字节；加密条目凭口令解密。
 #[tauri::command]
-fn read_archive_entry(
+async fn read_archive_entry(
     state: tauri::State<'_, DbState>,
     path: String,
     name: String,
     password: Option<String>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Response, String> {
     ensure_tracked(&state, &path)?;
     if name.contains("..") {
         return Err("压缩包条目路径非法".to_string());
     }
     let p = library::normalize_path(&path);
-    archive::read_archive_entry(&p, &name, password.as_deref()).map_err(|e| {
+    let bytes = archive::read_archive_entry(&p, &name, password.as_deref()).map_err(|e| {
         eprintln!("[read_archive_entry] 失败：{path}::{name} -> {e}");
         e
-    })
+    })?;
+    Ok(Response::new(bytes))
 }
 
 /// 在线查询某本书的元数据候选（Open Library 优先，Google Books 兜底）。
@@ -512,11 +519,8 @@ fn record_open_failure(
     message: String,
 ) -> Result<(), String> {
     let at = now_secs();
-    let summary = if message.len() > 500 {
-        message[..500].to_string()
-    } else {
-        message
-    };
+    // 错误摘要限 500 字节，按字符边界截断，避免中文报错拦腰截断触发 panic。
+    let summary = library::truncate_on_char_boundary(&message, 500).to_string();
     state.record_failure(OpenFailure {
         book_id,
         title,

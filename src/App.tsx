@@ -32,6 +32,34 @@ export default function App() {
     return () => mq.removeEventListener("change", onChange);
   }, [theme]);
 
+  // 桌面端交互收口：屏蔽浏览器式右键菜单（输入框 / 可编辑区域除外）与刷新、打印快捷键，
+  // 避免误触重载丢失阅读状态，弱化“网页容器”的观感。
+  useEffect(() => {
+    if (!isTauri()) return;
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target;
+      if (
+        target instanceof Element &&
+        target.closest("input, textarea, [contenteditable='true']")
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === "f5" || ((e.ctrlKey || e.metaKey) && (key === "r" || key === "p"))) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   const cycleTheme = useCallback(() => {
     setThemeState((cur) => {
       const next = THEME_ORDER[(THEME_ORDER.indexOf(cur) + 1) % THEME_ORDER.length];
