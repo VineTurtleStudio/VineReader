@@ -16,6 +16,11 @@ export default function App() {
     try {
       const list = await call<BookMeta[]>("list_books");
       setBooks(list);
+      // 同步当前打开条目，避免阅读器停留回填前的旧快照。
+      setCurrentBook((cur) => {
+        if (!cur) return cur;
+        return list.find((b) => b.id === cur.id) ?? cur;
+      });
     } catch {
       // 书架拉取失败保留现有列表，待下次刷新。
     }
