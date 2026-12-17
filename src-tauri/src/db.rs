@@ -74,10 +74,25 @@ pub struct SourceEntry {
     pub book_count: usize,
 }
 
+/// 一次打开失败记录（内存环形缓冲，随退出清空；不回写源文件、不泄露正文）。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenFailure {
+    pub book_id: String,
+    pub title: String,
+    pub format: String,
+    pub file_path: String,
+    /// 失败阶段：读取清单 / 读取条目 / 解析渲染 / 内核加载等，便于定位。
+    pub phase: String,
+    pub message: String,
+    pub at: i64,
+}
+
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
 pub struct DbState {
     conn: Mutex<Connection>,
     covers_dir: PathBuf,
+    open_failures: Mutex<Vec<OpenFailure>>,
 }
 
 impl DbState {
@@ -96,6 +111,7 @@ impl DbState {
         let state = Self {
             conn: Mutex::new(conn),
             covers_dir,
+            open_failures: Mutex::new(Vec::new()),
         };
         state.migrate()?;
         Ok(state)
@@ -104,6 +120,22 @@ impl DbState {
     /// 封面缓存目录绝对路径。
     pub fn covers_dir(&self) -> &PathBuf {
         &self.covers_dir
+    }
+
+    /// 记录一次打开失败，环形保留最近 50 条，超出丢弃最早记录。
+    pub fn record_failure(&self, failure: OpenFailure) {
+        let mut list = self.open_failures.lock().unwrap();
+        list.push(failure);
+        const MAX: usize = 50;
+        let len = list.len();
+        if len > MAX {
+            list.drain(0..len - MAX);
+        }
+    }
+
+    /// 复制当前留存的打开失败记录（按时间正序）。
+    pub fn open_failures(&self) -> Vec<OpenFailure> {
+        self.open_failures.lock().unwrap().clone()
     }
 
     fn migrate(&self) -> Result<(), String> {
@@ -260,15 +292,10 @@ impl DbState {
         .map_err(|e| e.to_string())
     }
 
-    /// 把散图文件夹的首张图复制进封面缓存目录并回写记录，返回缓存绝对路径。
-    /// 源图保持不动；扩展名不在白名单时回退为 png。
-    pub fn cache_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
-        let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
-        let ext = src
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("png")
-            .to_lowercase();
+    /// 把封面字节写入封面缓存目录并回写记录，返回缓存绝对路径。
+    /// 扩展名不在白名单时回退为 png；调用方负责大小与类型校验。
+    pub fn cache_cover_bytes(&self, book_id: &str, bytes: &[u8], ext: &str) -> Result<String, String> {
+        let ext = ext.to_lowercase();
         let ext = if crate::library::COVER_EXTS.contains(&ext.as_str()) {
             ext
         } else {
@@ -276,10 +303,21 @@ impl DbState {
         };
         let file_name = format!("{}.{}", crate::library::safe_file_name(book_id), ext);
         let dest = self.covers_dir.join(file_name);
-        std::fs::write(&dest, &bytes).map_err(|e| e.to_string())?;
+        std::fs::write(&dest, bytes).map_err(|e| e.to_string())?;
         let abs = dest.to_string_lossy().into_owned();
         self.set_cover(book_id, &abs)?;
         Ok(abs)
+    }
+
+    /// 把散图文件夹的首张图复制进封面缓存目录并回写记录，返回缓存绝对路径。
+    /// 源图保持不动；扩展名不在白名单时回退为 png。
+    pub fn cache_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
+        let ext = src
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("png");
+        self.cache_cover_bytes(book_id, &bytes, ext)
     }
 
     /// 判断给定文件路径是否为已入库的书库条目（白名单校验）。

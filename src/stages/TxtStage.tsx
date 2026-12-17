@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
+import { reportOpenFailure } from "../lib/diagnostics";
+import { StageError } from "../components/StageError";
 import { getReadFontSize, getReadLineHeight } from "../lib/settings";
 
 interface TxtStageProps {
@@ -72,7 +74,17 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
       })
       .catch((e) => {
         setLoading(false);
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        reportOpenFailure({
+          bookId: book.id,
+          title: book.title,
+          format: book.format,
+          filePath: book.filePath,
+          phase: "文本读取",
+          message: msg,
+        });
       });
     return () => {
       cancelled = true;
@@ -121,9 +133,12 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
   return (
     <div className="stage-wrap">
       {error && (
-        <div className="stage-error" role="alert">
-          打开文本失败：{error}
-        </div>
+        <StageError
+          book={book}
+          phase="文本读取"
+          message={error}
+          prefix="打开文本失败"
+        />
       )}
       {!error && loading && <div className="stage-empty">正在打开文本…</div>}
       {!error && !loading && (

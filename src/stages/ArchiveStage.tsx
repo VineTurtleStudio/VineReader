@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
+import { reportOpenFailure } from "../lib/diagnostics";
+import { StageError } from "../components/StageError";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
 import { useImageZoom } from "../lib/useImageZoom";
@@ -67,6 +69,16 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   onProgressRef.current = onProgress;
   const { zoom, onLoad, zoomIn, zoomOut, reset, imgStyle } = useImageZoom();
 
+  const reportFailure = (phase: string, message: string) =>
+    reportOpenFailure({
+      bookId: book.id,
+      title: book.title,
+      format: book.format,
+      filePath: book.filePath,
+      phase,
+      message,
+    });
+
   // 读取压缩包图片清单；口令变化时重新尝试解锁。
   useEffect(() => {
     let cancelled = false;
@@ -99,6 +111,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
           setError(UNSUPPORTED_MESSAGE);
         } else {
           setError(msg);
+          reportFailure("压缩包清单", msg);
         }
       })
       .finally(() => {
@@ -159,7 +172,10 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
       const msg = e instanceof Error ? e.message : String(e);
       if (msg === WRONG_PASSWORD) setPasswordError(true);
       else if (msg === UNSUPPORTED) setError(UNSUPPORTED_MESSAGE);
-      else setError(msg);
+      else {
+        setError(msg);
+        reportFailure("压缩包条目", msg);
+      }
     });
 
     return () => {
@@ -303,9 +319,12 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   return (
     <div className="stage-wrap">
       {error && (
-        <div className="stage-error" role="alert">
-          打开压缩包失败：{error}
-        </div>
+        <StageError
+          book={book}
+          phase="压缩包"
+          message={error}
+          prefix="打开压缩包失败"
+        />
       )}
 
       {needsPassword && !error && (

@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{Emitter, Manager};
 
-use db::{Annotation, AnnotationInput, DbState, ImportSummary, SourceEntry};
+use db::{Annotation, AnnotationInput, DbState, ImportSummary, OpenFailure, SourceEntry};
 use library::BookEntry;
 use metadata::OnlineMeta;
 
@@ -79,7 +79,8 @@ fn ingest_entry(
         }
     }
 
-    // EPUB：读取包内 OPF 的内嵌书名 / 作者作为兜底；解析失败沿用文件名。
+    // EPUB：读取包内 OPF 的内嵌书名 / 作者作为兜底，并提取内嵌封面落入本地缓存；
+    // 解析失败沿用文件名 / 既有封面。封面限 8MB，避免异常大包压垮缓存目录。
     if entry.format == "epub" {
         let p = library::normalize_path(&entry.file_path);
         if let Ok(Some(meta)) = archive::read_epub_meta(&p) {
@@ -88,6 +89,14 @@ fn ingest_entry(
             }
             if let Some(creator) = meta.creator.filter(|w| !w.trim().is_empty()) {
                 entry.author = creator;
+            }
+        }
+        if let Ok(Some((cover, ext))) = archive::read_epub_cover(&p) {
+            const COVER_MAX_BYTES: usize = 8 * 1024 * 1024;
+            if !cover.is_empty() && cover.len() <= COVER_MAX_BYTES {
+                if let Ok(cached) = state.cache_cover_bytes(&entry.id, &cover, &ext) {
+                    entry.cover_path = Some(cached);
+                }
             }
         }
     }
@@ -196,13 +205,21 @@ fn read_file_bytes(
     ensure_tracked(&state, &path)?;
     let p = library::normalize_path(&path);
     if !p.is_file() {
+        eprintln!("[read_file_bytes] 不可读：{path}");
         return Err("文件不存在或不可读".to_string());
     }
-    let meta = p.metadata().map_err(|e| e.to_string())?;
+    let meta = p.metadata().map_err(|e| {
+        eprintln!("[read_file_bytes] 元数据失败：{path} -> {e}");
+        e.to_string()
+    })?;
     if meta.len() > BOOK_FILE_MAX_BYTES {
+        eprintln!("[read_file_bytes] 过大：{path} ({} bytes)", meta.len());
         return Err("文件过大（超过 300MB），当前版本暂不打开".to_string());
     }
-    std::fs::read(&p).map_err(|e| e.to_string())
+    std::fs::read(&p).map_err(|e| {
+        eprintln!("[read_file_bytes] 读取失败：{path} -> {e}");
+        e.to_string()
+    })
 }
 
 /// 列出散图文件夹内按自然排序的图片路径，供漫画/图集阶段渲染。
@@ -317,7 +334,10 @@ fn list_archive_images(
 ) -> Result<Vec<String>, String> {
     ensure_tracked(&state, &path)?;
     let p = library::normalize_path(&path);
-    archive::list_archive_images(&p, password.as_deref())
+    archive::list_archive_images(&p, password.as_deref()).map_err(|e| {
+        eprintln!("[list_archive_images] 失败：{path} -> {e}");
+        e
+    })
 }
 
 /// 读取压缩包内指定条目字节；加密条目凭口令解密。
@@ -333,7 +353,10 @@ fn read_archive_entry(
         return Err("压缩包条目路径非法".to_string());
     }
     let p = library::normalize_path(&path);
-    archive::read_archive_entry(&p, &name, password.as_deref())
+    archive::read_archive_entry(&p, &name, password.as_deref()).map_err(|e| {
+        eprintln!("[read_archive_entry] 失败：{path}::{name} -> {e}");
+        e
+    })
 }
 
 /// 在线查询某本书的元数据候选（Open Library 优先，Google Books 兜底）。
@@ -443,6 +466,7 @@ fn collect_diagnostic(
         "covers_dir": state.covers_dir().to_string_lossy().into_owned(),
         "books": books,
         "annotations": annotations,
+        "open_failures": state.open_failures(),
         "generated_at": now_secs(),
     }))
 }
@@ -474,6 +498,35 @@ fn export_diagnostic(
     }
     std::fs::write(&p, json).map_err(|e| e.to_string())?;
     Ok(p.to_string_lossy().into_owned())
+}
+
+/// 前端上报一次打开失败，落入内存环形缓冲并随诊断导出；仅记录元信息与错误摘要，不读取正文。
+#[tauri::command]
+fn record_open_failure(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    title: String,
+    format: String,
+    file_path: String,
+    phase: String,
+    message: String,
+) -> Result<(), String> {
+    let at = now_secs();
+    let summary = if message.len() > 500 {
+        message[..500].to_string()
+    } else {
+        message
+    };
+    state.record_failure(OpenFailure {
+        book_id,
+        title,
+        format,
+        file_path,
+        phase,
+        message: summary,
+        at,
+    });
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -522,6 +575,7 @@ pub fn run() {
             remove_source,
             diagnostic_info,
             export_diagnostic,
+            record_open_failure,
             take_pending_open
         ])
         .run(tauri::generate_context!())

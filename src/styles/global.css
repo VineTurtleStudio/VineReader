@@ -637,6 +637,21 @@ a {
   line-height: 1.6;
 }
 
+.stage-error-copy {
+  margin-top: 10px;
+  padding: 6px 12px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.stage-error-copy:hover {
+  background: rgba(179, 64, 47, 0.08);
+}
+
 .stage-empty {
   border: 1px dashed var(--line);
   border-radius: var(--radius);
@@ -655,17 +670,47 @@ a {
 
 .shelf-cover-placeholder {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  font-size: 34px;
-  font-weight: 700;
-  color: var(--accent-strong);
-  background: linear-gradient(135deg, var(--surface-2), var(--surface));
+  gap: 6px;
+  padding: 12px;
+  text-align: center;
+  color: var(--text);
+  border: 1px solid var(--line);
   border-radius: 10px;
   user-select: none;
 }
+
+.shelf-cover-placeholder .sp-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.shelf-cover-placeholder .sp-author {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+/* 按书名哈希区分的柔和封面底色，文字始终跟随主题，保证明暗可读。 */
+.shelf-cover-placeholder.tone-0 { background: linear-gradient(160deg, rgba(91,140,90,0.20), rgba(122,174,121,0.10)); }
+.shelf-cover-placeholder.tone-1 { background: linear-gradient(160deg, rgba(74,127,165,0.20), rgba(107,158,196,0.10)); }
+.shelf-cover-placeholder.tone-2 { background: linear-gradient(160deg, rgba(122,106,165,0.20), rgba(151,137,196,0.10)); }
+.shelf-cover-placeholder.tone-3 { background: linear-gradient(160deg, rgba(165,106,134,0.20), rgba(196,137,166,0.10)); }
+.shelf-cover-placeholder.tone-4 { background: linear-gradient(160deg, rgba(165,122,90,0.20), rgba(196,154,122,0.10)); }
+.shelf-cover-placeholder.tone-5 { background: linear-gradient(160deg, rgba(138,133,120,0.20), rgba(168,163,152,0.10)); }
 
 /* ---- 批注面板 ---- */
 .anno-panel {

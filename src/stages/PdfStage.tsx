@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8, extFromBlob } from "../lib/reader";
+import { reportOpenFailure } from "../lib/diagnostics";
+import { StageError } from "../components/StageError";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { StageNav } from "../types/view";
 
@@ -104,11 +106,20 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       setLoading(false);
     })().catch((e) => {
       if (cancelled) return;
+      const msg = e instanceof Error ? e.message : String(e);
       if (isPasswordError(e)) {
         setNeedsPassword(true);
         setError(null);
       } else {
-        setError(e instanceof Error ? e.message : String(e));
+        setError(msg);
+        reportOpenFailure({
+          bookId: book.id,
+          title: book.title,
+          format: book.format,
+          filePath: book.filePath,
+          phase: "PDF 解析",
+          message: msg,
+        });
       }
     });
 
@@ -241,9 +252,12 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
   return (
     <div className="stage-wrap">
       {error && (
-        <div className="stage-error" role="alert">
-          打开 PDF 失败：{error}
-        </div>
+        <StageError
+          book={book}
+          phase="PDF 解析"
+          message={error}
+          prefix="打开 PDF 失败"
+        />
       )}
 
       {needsPassword && !error && (

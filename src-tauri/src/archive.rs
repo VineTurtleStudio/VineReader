@@ -355,6 +355,15 @@ pub struct EpubMeta {
     pub creator: Option<String>,
 }
 
+/// OPF manifest 中单个条目（仅封面定位所需字段）。
+#[derive(Debug, Clone, Default)]
+struct ManifestItem {
+    id: Option<String>,
+    href: Option<String>,
+    media_type: Option<String>,
+    properties: Option<String>,
+}
+
 /// 从 `META-INF/container.xml` 提取 OPF 描述文件路径；容错属性为双引号。
 fn opf_from_container(xml: &str) -> Option<String> {
     let marker = "full-path=\"";
@@ -368,9 +377,93 @@ fn opf_from_container(xml: &str) -> Option<String> {
     }
 }
 
-/// 读取 EPUB 内嵌书名 / 作者；无 OPF 或解析失败返回 `Ok(None)`。
-/// 仅读元数据节点，不解压正文；不回写源文件。
-pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
+/// 从单个开标签文本中按属性名取双引号值。
+fn attr_value(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}=\"");
+    let idx = tag.to_ascii_lowercase().find(&needle.to_ascii_lowercase())? + needle.len();
+    let end = tag[idx..].find('"')? + idx;
+    Some(tag[idx..end].trim().to_string())
+}
+
+/// 解析 OPF 内全部 `<item>` manifest 条目。
+fn parse_manifest_items(opf: &str) -> Vec<ManifestItem> {
+    let mut items = Vec::new();
+    let lower = opf.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(rel) = lower[search..].find("<item") {
+        let start = search + rel;
+        let Some(end) = opf[start..].find('>') else {
+            break;
+        };
+        let tag = &opf[start..start + end];
+        let next = tag[5..6].chars().next().unwrap_or(' ');
+        if next == ' ' || next == '/' {
+            items.push(ManifestItem {
+                id: attr_value(tag, "id"),
+                href: attr_value(tag, "href"),
+                media_type: attr_value(tag, "media-type"),
+                properties: attr_value(tag, "properties"),
+            });
+        }
+        search = start + end + 1;
+    }
+    items
+}
+
+/// 读取 `<meta name="cover" content="ID"/>` 中的封面条目 ID。
+fn meta_cover_id(opf: &str) -> Option<String> {
+    let lower = opf.to_ascii_lowercase();
+    let mut search = 0;
+    while let Some(rel) = lower[search..].find("<meta") {
+        let start = search + rel;
+        let Some(end) = opf[start..].find('>') else {
+            break;
+        };
+        let tag = &opf[start..start + end];
+        if attr_value(tag, "name").as_deref() == Some("cover") {
+            return attr_value(tag, "content");
+        }
+        search = start + end + 1;
+    }
+    None
+}
+
+/// 按 foliate 同一定位优先级从 manifest 选出封面条目 href：
+/// ① properties 含 `cover-image`；② meta cover 指向的 id；③ 图片类型且 href 含 cover。
+fn pick_cover_href(items: &[ManifestItem], opf: &str) -> Option<String> {
+    let is_image = |m: &Option<String>| {
+        m.as_deref().map(|v| v.starts_with("image/")).unwrap_or(false)
+    };
+    if let Some(item) = items.iter().find(|i| {
+        i.properties
+            .as_ref()
+            .map(|p| {
+                p.split_whitespace()
+                    .any(|w| w.eq_ignore_ascii_case("cover-image"))
+            })
+            .unwrap_or(false)
+    }) {
+        return item.href.clone();
+    }
+    if let Some(cid) = meta_cover_id(opf) {
+        if let Some(item) = items.iter().find(|i| i.id.as_deref() == Some(cid.as_str())) {
+            return item.href.clone();
+        }
+    }
+    if let Some(item) = items.iter().find(|i| {
+        is_image(&i.media_type)
+            && i.href
+                .as_ref()
+                .map(|h| h.to_ascii_lowercase().contains("cover"))
+                .unwrap_or(false)
+    }) {
+        return item.href.clone();
+    }
+    None
+}
+
+/// 打开 EPUB 并读取 OPF 文本；container.xml 缺失时兜底扫描任意 .opf。
+fn read_opf_text(path: &Path) -> Result<Option<String>, String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
 
@@ -380,7 +473,6 @@ pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
         container.read_to_string(&mut buf).map_err(|e| e.to_string())?;
         opf_path = opf_from_container(&buf);
     }
-    // 兜底：container.xml 缺失 / 异常时扫描包内任意 .opf。
     if opf_path.is_none() {
         for i in 0..archive.len() {
             if let Ok(entry) = archive.by_index(i) {
@@ -398,9 +490,57 @@ pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
     let mut entry = archive.by_name(&opf).map_err(|e| e.to_string())?;
     let mut buf = String::new();
     entry.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+    Ok(Some(buf))
+}
 
+/// 读取 EPUB 内嵌书名 / 作者；无 OPF 或解析失败返回 `Ok(None)`。
+/// 仅读元数据节点，不解压正文；不回写源文件。
+pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
+    let Some(opf) = read_opf_text(path)? else {
+        return Ok(None);
+    };
     Ok(Some(EpubMeta {
-        title: tag_text(&buf, "dc:title"),
-        creator: tag_text(&buf, "dc:creator"),
+        title: tag_text(&opf, "dc:title"),
+        creator: tag_text(&opf, "dc:creator"),
     }))
+}
+
+/// 在压缩包内按 href 定位封面条目：先按原样包名匹配，再按 basename 兜底匹配。
+fn resolve_entry(archive: &mut ZipArchive<File>, href: &str) -> Option<Vec<u8>> {
+    if let Ok(mut entry) = archive.by_name(href) {
+        let mut buf = Vec::new();
+        return entry.read_to_end(&mut buf).ok().map(|_| buf);
+    }
+    let base = href.rsplit('/').next().unwrap_or(href);
+    for i in 0..archive.len() {
+        if let Ok(mut entry) = archive.by_index(i) {
+            if entry.name().rsplit('/').next() == Some(base) {
+                let mut buf = Vec::new();
+                if entry.read_to_end(&mut buf).is_ok() {
+                    return Some(buf);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// 读取 EPUB 内嵌封面图片字节及其扩展名；无封面或解析失败返回 `Ok(None)`。
+/// 仅读封面资源，不解压正文；不回写源文件。
+pub fn read_epub_cover(path: &Path) -> Result<Option<(Vec<u8>, String)>, String> {
+    let Some(opf) = read_opf_text(path)? else {
+        return Ok(None);
+    };
+    let items = parse_manifest_items(&opf);
+    let Some(href) = pick_cover_href(&items, &opf) else {
+        return Ok(None);
+    };
+    let ext = href.rsplit('.').next().unwrap_or("png").to_lowercase();
+
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let Some(bytes) = resolve_entry(&mut archive, &href) else {
+        return Ok(None);
+    };
+    Ok(Some((bytes, ext)))
 }

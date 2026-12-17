@@ -18,6 +18,8 @@ import {
   type TocItem,
 } from "../lib/reader";
 import { listAnnotations, upsertAnnotation } from "../lib/annotations";
+import { reportOpenFailure } from "../lib/diagnostics";
+import { StageError } from "../components/StageError";
 import type { AnnotationAnchor } from "../types/annotation";
 import type { StageNav } from "../types/view";
 import {
@@ -232,7 +234,18 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         if (cover && cover.size > 0) void saveCover(book.id, cover);
       } catch (e) {
         setLoading(false);
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        const msg = e instanceof Error ? e.message : String(e);
+        if (!cancelled) {
+          setError(msg);
+          reportOpenFailure({
+            bookId: book.id,
+            title: book.title,
+            format: book.format,
+            filePath: book.filePath,
+            phase: "foliate 打开",
+            message: msg,
+          });
+        }
       }
     })();
 
@@ -336,11 +349,16 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   return (
     <div className="stage-wrap">
       {error && (
-        <div className="stage-error" role="alert">
-          {unsupported
-            ? `「${book.format.toUpperCase()}」暂未接入解析，当前提示：${error}`
-            : `打开失败：${error}`}
-        </div>
+        <StageError
+          book={book}
+          phase="foliate 打开"
+          message={error}
+          prefix={
+            unsupported
+              ? `「${book.format.toUpperCase()}」暂未接入解析`
+              : "打开失败"
+          }
+        />
       )}
       {!error && loading && <div className="stage-empty">正在打开书籍…</div>}
       {!error && !loading && (

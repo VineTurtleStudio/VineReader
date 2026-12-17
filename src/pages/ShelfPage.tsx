@@ -30,6 +30,15 @@ function coverInitial(title: string): string {
   return t ? t.slice(0, 1) : "📖";
 }
 
+/** 按书名哈希挑选一套柔和封面底色（仅作区分，文字始终跟随主题色）。 */
+function coverTone(title: string): string {
+  const t = title.trim();
+  if (!t) return "0";
+  let h = 0;
+  for (const ch of t) h = (h * 31 + ch.codePointAt(0)!) >>> 0;
+  return String(h % 6);
+}
+
 interface ShelfCardProps {
   book: BookMeta;
   onOpen: (book: BookMeta) => void;
@@ -69,9 +78,17 @@ function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
             onError={() => setCoverError(true)}
           />
         ) : (
-          <span className="shelf-cover-placeholder" aria-hidden="true">
-            {coverInitial(book.title)}
-          </span>
+          <div
+            className={`shelf-cover-placeholder tone-${coverTone(book.title)}`}
+            aria-hidden="true"
+          >
+            <span className="sp-title">
+              {book.title.trim() || coverInitial(book.title)}
+            </span>
+            {book.author.trim() && (
+              <span className="sp-author">{book.author.trim()}</span>
+            )}
+          </div>
         )}
         {book.missing && <span className="shelf-missing-badge">已失效</span>}
       </div>

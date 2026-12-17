@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
+import { reportOpenFailure } from "../lib/diagnostics";
+import { StageError } from "../components/StageError";
 import type { BookMeta } from "../types/book";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
@@ -61,7 +63,17 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
         }
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        setError(msg);
+        reportOpenFailure({
+          bookId: book.id,
+          title: book.title,
+          format: book.format,
+          filePath: book.filePath,
+          phase: "图集目录",
+          message: msg,
+        });
       })
       .finally(() => {
         if (!cancelled) setListing(false);
@@ -188,9 +200,12 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   return (
     <div className="stage-wrap">
       {error && (
-        <div className="stage-error" role="alert">
-          打开图集失败：{error}
-        </div>
+        <StageError
+          book={book}
+          phase="图集目录"
+          message={error}
+          prefix="打开图集失败"
+        />
       )}
       {!error && listing && <div className="stage-empty">正在读取文件夹…</div>}
       {!error && !listing && images.length === 0 && (
