@@ -2,6 +2,13 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
+import {
+  filterAndSort,
+  GROUP_OPTIONS,
+  SORT_OPTIONS,
+  type FormatGroup,
+  type SortKey,
+} from "../lib/libraryQuery";
 import type { BookMeta } from "../types/book";
 
 interface ShelfPageProps {
@@ -19,6 +26,11 @@ function coverInitial(title: string): string {
 export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [keyword, setKeyword] = useState("");
+  const [group, setGroup] = useState<FormatGroup>("all");
+  const [sort, setSort] = useState<SortKey>("recent");
+
+  const visible = filterAndSort(books, { keyword, group, sort });
 
   const pickAndScan = async () => {
     if (!isTauri()) {
@@ -56,11 +68,50 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
         {error && <p className="shelf-error" role="alert">{error}</p>}
       </section>
 
+      <section className="shelf-toolbar" aria-label="书库筛选与排序">
+        <input
+          className="shelf-search"
+          type="search"
+          placeholder="搜索书名 / 作者…"
+          value={keyword}
+          onChange={(e) => setKeyword(e.target.value)}
+          aria-label="搜索书名或作者"
+        />
+        <select
+          className="shelf-select"
+          value={group}
+          onChange={(e) => setGroup(e.target.value as FormatGroup)}
+          aria-label="按类型筛选"
+        >
+          {GROUP_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="shelf-select"
+          value={sort}
+          onChange={(e) => setSort(e.target.value as SortKey)}
+          aria-label="排序方式"
+        >
+          {SORT_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </section>
+
       <section className="shelf-grid" aria-label="书架">
-        {books.length === 0 ? (
-          <div className="shelf-empty">暂无书籍 — 点击「导入文件夹」扫描本地书库</div>
+        {visible.length === 0 ? (
+          <div className="shelf-empty">
+            {books.length === 0
+              ? "暂无书籍 — 点击「导入文件夹」扫描本地书库"
+              : "没有匹配的书 — 调整关键词或筛选条件"}
+          </div>
         ) : (
-          books.map((book) => {
+          visible.map((book) => {
             const src = coverSrc(book.coverPath);
             return (
               <button

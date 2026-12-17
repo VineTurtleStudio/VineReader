@@ -1,0 +1,95 @@
+import type { BookMeta } from "../types/book";
+
+/** 格式分组：文字书 / 漫画图集 / PDF / 纯文本。 */
+export type FormatGroup = "all" | "text" | "comic" | "pdf" | "txt";
+
+/** 书架排序键。 */
+export type SortKey = "recent" | "title" | "author" | "progress";
+
+/** 检索 / 筛选 / 排序的入参快照。 */
+export interface ShelfQuery {
+  keyword: string;
+  group: FormatGroup;
+  sort: SortKey;
+}
+
+const GROUP_FORMATS: Record<Exclude<FormatGroup, "all">, string[]> = {
+  text: ["epub", "mobi", "azw3", "azw", "fb2", "kfx"],
+  comic: ["folder", "cbz", "cbt", "cb7", "cbr"],
+  pdf: ["pdf"],
+  txt: ["txt"],
+};
+
+export const GROUP_OPTIONS: Array<{ value: FormatGroup; label: string }> = [
+  { value: "all", label: "全部类型" },
+  { value: "text", label: "文字书" },
+  { value: "comic", label: "漫画 / 图集" },
+  { value: "pdf", label: "PDF" },
+  { value: "txt", label: "纯文本" },
+];
+
+export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
+  { value: "recent", label: "最近添加" },
+  { value: "title", label: "按标题" },
+  { value: "author", label: "按作者" },
+  { value: "progress", label: "阅读进度" },
+];
+
+/** 判断某格式是否属于指定分组；`all` 恒为真。 */
+export function matchesGroup(format: string, group: FormatGroup): boolean {
+  if (group === "all") return true;
+  return GROUP_FORMATS[group].includes(format.toLowerCase());
+}
+
+/** 关键词是否命中书名、作者或源文件名；空关键词恒为真。 */
+function matchesKeyword(book: BookMeta, keyword: string): boolean {
+  const kw = keyword.trim().toLowerCase();
+  if (!kw) return true;
+  const haystack = [book.title, book.author, book.filePath]
+    .join(" ")
+    .toLowerCase();
+  return haystack.includes(kw);
+}
+
+const collator = new Intl.Collator("zh-Hans-CN", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+function compareTitle(a: BookMeta, b: BookMeta): number {
+  return collator.compare(a.title || b.title, b.title || a.title);
+}
+
+/** 按查询条件过滤并排序；返回新数组，不改动入参。 */
+export function filterAndSort(books: BookMeta[], query: ShelfQuery): BookMeta[] {
+  const filtered = books.filter(
+    (b) => matchesKeyword(b, query.keyword) && matchesGroup(b.format, query.group),
+  );
+
+  const sorted = [...filtered];
+  switch (query.sort) {
+    case "title":
+      sorted.sort(compareTitle);
+      break;
+    case "author":
+      sorted.sort((a, b) => {
+        const cmp = collator.compare(a.author || a.title, b.author || b.title);
+        return cmp !== 0 ? cmp : compareTitle(a, b);
+      });
+      break;
+    case "progress":
+      sorted.sort((a, b) => {
+        const cmp = b.progress - a.progress;
+        return cmp !== 0 ? cmp : compareTitle(a, b);
+      });
+      break;
+    case "recent":
+    default:
+      sorted.sort((a, b) => {
+        const cmp = b.addedAt - a.addedAt;
+        return cmp !== 0 ? cmp : compareTitle(a, b);
+      });
+      break;
+  }
+  return sorted;
+}

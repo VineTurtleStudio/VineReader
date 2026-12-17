@@ -207,6 +207,43 @@ a {
 }
 
 /* ---- 书架封面墙 ---- */
+.shelf-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.shelf-search {
+  flex: 1;
+  min-width: 200px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 12px;
+  font: inherit;
+}
+
+.shelf-search:focus {
+  outline: 1px solid var(--accent);
+}
+
+.shelf-select {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 8px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.shelf-select:focus {
+  outline: 1px solid var(--accent);
+}
+
 .shelf-grid {
   margin-top: 24px;
   display: grid;
