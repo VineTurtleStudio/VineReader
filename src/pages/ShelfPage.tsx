@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
 import { exportLibrary, importLibrary } from "../lib/backup";
-import { deleteBook } from "../lib/books";
+import { addPaths, deleteBook } from "../lib/books";
 import {
   filterAndSort,
   GROUP_OPTIONS,
@@ -36,6 +37,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const pageRef = useRef<HTMLElement>(null);
@@ -118,6 +120,47 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     }
   };
 
+  const handleDrop = async (paths: string[]) => {
+    if (paths.length === 0) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await addPaths(paths);
+      await onRefresh();
+      setNotice(`已加入 ${paths.length} 个路径到书库。`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  // 监听 Tauri 原生拖放：进入 / 悬停显示高亮，松开入库，离开清除。
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const payload = event.payload;
+        if (payload.type === "enter" || payload.type === "over") {
+          setDragging(true);
+        } else if (payload.type === "leave") {
+          setDragging(false);
+        } else if (payload.type === "drop") {
+          setDragging(false);
+          void handleDrop(payload.paths);
+        }
+      })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      });
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const removeBook = async (book: BookMeta) => {
     if (!isTauri()) {
       setError("浏览器预览模式不可管理本地书库，请用桌面端启动。");
@@ -156,7 +199,12 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   };
 
   return (
-    <main ref={pageRef} className="page shelf-page">
+    <main
+      ref={pageRef}
+      className={`page shelf-page${dragging ? " is-dragging" : ""}`}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => e.preventDefault()}
+    >
       <section className="hero">
         <h1>本地书库，即将就绪</h1>
         <p>

@@ -143,7 +143,7 @@ fn dir_contains_image(dir: &Path) -> bool {
     false
 }
 
-fn make_file_entry(path: &Path, format: &str) -> BookEntry {
+pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
     let title = path
         .file_stem()
         .and_then(|s| s.to_str())

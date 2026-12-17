@@ -1,3 +1,4 @@
+import type { BookMeta } from "../types/book";
 import { call } from "./tauri";
 
 /**
@@ -6,4 +7,9 @@ import { call } from "./tauri";
  */
 export async function deleteBook(bookId: string): Promise<void> {
   return call("delete_book", { bookId });
+}
+
+/** 把拖入 / 选择的本地文件或文件夹路径加入书库，返回刷新后的书库列表。 */
+export async function addPaths(paths: string[]): Promise<BookMeta[]> {
+  return call<BookMeta[]>("add_paths", { paths });
 }

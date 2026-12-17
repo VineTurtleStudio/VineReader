@@ -19,6 +19,31 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+/// 把一条归集条目写入书库：散图文件夹先缓存首张封面，再按内容指纹重关联。
+/// 复用目录扫描与拖放 / 选文件两条入库入口。
+fn ingest_entry(
+    state: &DbState,
+    entry: &mut BookEntry,
+    added_at: i64,
+) -> Result<(), String> {
+    // 散图文件夹：把首张图复制进封面缓存目录，书架经 asset 协议读取缓存。
+    if entry.format == "folder" {
+        let src = library::normalize_path(&entry.file_path);
+        if let Some(image) = library::first_image(&src) {
+            if let Ok(cached) = state.cache_copy_cover(&entry.id, &image) {
+                entry.cover_path = Some(cached);
+            }
+        }
+    }
+    // 内容指纹：改名 / 移动后按指纹重关联，保留进度、封面与批注。
+    let fp = if entry.format == "folder" {
+        fingerprint::folder_fingerprint(&library::normalize_path(&entry.file_path))
+    } else {
+        fingerprint::file_fingerprint(&library::normalize_path(&entry.file_path))
+    };
+    state.upsert_book(entry, added_at, fp.as_deref())
+}
+
 /// 扫描本地目录，将识别到的条目写入书库，并返回当前书库列表。
 /// 扫描只读源文件，不修改、不回写；路径白名单与越界校验在书库目录接入后补齐。
 #[tauri::command]
@@ -30,22 +55,38 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
     let mut entries = library::scan_directory(&path);
     let added_at = now_secs();
     for entry in &mut entries {
-        // 散图文件夹：把首张图复制进封面缓存目录，书架经 asset 协议读取缓存。
-        if entry.format == "folder" {
-            let src = library::normalize_path(&entry.file_path);
-            if let Some(image) = library::first_image(&src) {
-                if let Ok(cached) = state.cache_copy_cover(&entry.id, &image) {
-                    entry.cover_path = Some(cached);
-                }
+        ingest_entry(&state, entry, added_at)?;
+    }
+    state.list_books()
+}
+
+/// 把拖入 / 选择的本地文件或文件夹路径加入书库；不可识别或不存在的路径跳过。
+/// 只读源文件，不修改、不回写；与目录扫描共用同一套指纹重关联与封面缓存。
+#[tauri::command]
+fn add_paths(
+    state: tauri::State<'_, DbState>,
+    paths: Vec<String>,
+) -> Result<Vec<BookEntry>, String> {
+    let added_at = now_secs();
+    for raw in paths {
+        if library::path_traverses(&raw) {
+            continue;
+        }
+        let p = library::normalize_path(&raw);
+        if !p.exists() {
+            continue;
+        }
+        if p.is_dir() {
+            let mut entries = library::scan_directory(&p);
+            for entry in &mut entries {
+                ingest_entry(&state, entry, added_at)?;
+            }
+        } else if p.is_file() {
+            if let Some(format) = library::detect_format(&p) {
+                let mut entry = library::make_file_entry(&p, format);
+                ingest_entry(&state, &mut entry, added_at)?;
             }
         }
-        // 内容指纹：改名 / 移动后按指纹重关联，保留进度、封面与批注。
-        let fp = if entry.format == "folder" {
-            fingerprint::folder_fingerprint(&library::normalize_path(&entry.file_path))
-        } else {
-            fingerprint::file_fingerprint(&library::normalize_path(&entry.file_path))
-        };
-        state.upsert_book(entry, added_at, fp.as_deref())?;
     }
     state.list_books()
 }
@@ -307,7 +348,8 @@ pub fn run() {
             lookup_metadata,
             apply_metadata,
             export_library,
-            import_library
+            import_library,
+            add_paths
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
