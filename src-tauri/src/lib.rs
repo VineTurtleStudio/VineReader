@@ -79,6 +79,19 @@ fn ingest_entry(
         }
     }
 
+    // EPUB：读取包内 OPF 的内嵌书名 / 作者作为兜底；解析失败沿用文件名。
+    if entry.format == "epub" {
+        let p = library::normalize_path(&entry.file_path);
+        if let Ok(Some(meta)) = archive::read_epub_meta(&p) {
+            if let Some(title) = meta.title.filter(|t| !t.trim().is_empty()) {
+                entry.title = title;
+            }
+            if let Some(creator) = meta.creator.filter(|w| !w.trim().is_empty()) {
+                entry.author = creator;
+            }
+        }
+    }
+
     // 内容指纹：改名 / 移动后按指纹重关联，保留进度、封面与批注。
     let fp = if entry.format == "folder" {
         fingerprint::folder_fingerprint(&library::normalize_path(&entry.file_path))

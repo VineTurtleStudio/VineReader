@@ -156,11 +156,11 @@ fn probe_subtree(dir: &Path) -> (bool, bool) {
 }
 
 pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
-    let title = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("未命名")
-        .to_string();
+    let title = clean_title(
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("未命名"),
+    );
     let file_path = path.to_string_lossy().into_owned();
     BookEntry {
         id: file_path.clone(),
@@ -176,12 +176,17 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
     }
 }
 
+/// 清洗书名：折叠连续空白、去除首尾空格；不剥括号 / 版本号，避免误伤书名本身。
+fn clean_title(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn make_folder_entry(dir: &Path) -> BookEntry {
-    let title = dir
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("未命名文件夹")
-        .to_string();
+    let title = clean_title(
+        dir.file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("未命名文件夹"),
+    );
     let file_path = dir.to_string_lossy().into_owned();
     let cover_path = first_image(dir).map(|p| p.to_string_lossy().into_owned());
     BookEntry {

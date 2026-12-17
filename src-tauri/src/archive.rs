@@ -345,3 +345,62 @@ pub fn read_comic_info(path: &Path) -> Result<Option<ComicMeta>, String> {
     };
     Ok(Some(meta))
 }
+
+// ---- EPUB 内嵌元数据 ----
+
+/// EPUB 包内 OPF 提取出的轻量字段；缺失为 `None`，入库时回退文件名。
+#[derive(Debug, Clone, Default)]
+pub struct EpubMeta {
+    pub title: Option<String>,
+    pub creator: Option<String>,
+}
+
+/// 从 `META-INF/container.xml` 提取 OPF 描述文件路径；容错属性为双引号。
+fn opf_from_container(xml: &str) -> Option<String> {
+    let marker = "full-path=\"";
+    let idx = xml.to_ascii_lowercase().find(marker)? + marker.len();
+    let end = xml[idx..].find('"')? + idx;
+    let path = xml[idx..end].trim();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path.to_string())
+    }
+}
+
+/// 读取 EPUB 内嵌书名 / 作者；无 OPF 或解析失败返回 `Ok(None)`。
+/// 仅读元数据节点，不解压正文；不回写源文件。
+pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+
+    let mut opf_path: Option<String> = None;
+    if let Ok(mut container) = archive.by_name("META-INF/container.xml") {
+        let mut buf = String::new();
+        container.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+        opf_path = opf_from_container(&buf);
+    }
+    // 兜底：container.xml 缺失 / 异常时扫描包内任意 .opf。
+    if opf_path.is_none() {
+        for i in 0..archive.len() {
+            if let Ok(entry) = archive.by_index(i) {
+                if entry.name().to_lowercase().ends_with(".opf") {
+                    opf_path = Some(entry.name().to_string());
+                    break;
+                }
+            }
+        }
+    }
+
+    let Some(opf) = opf_path else {
+        return Ok(None);
+    };
+    let mut entry = archive.by_name(&opf).map_err(|e| e.to_string())?;
+    let mut buf = String::new();
+    entry.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+
+    Ok(Some(EpubMeta {
+        title: tag_text(&buf, "dc:title"),
+        creator: tag_text(&buf, "dc:creator"),
+    }))
+}
