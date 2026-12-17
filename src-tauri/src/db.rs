@@ -146,17 +146,16 @@ impl DbState {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if let Some(existing_id) = existing {
+                // 重关联保留用户已填的标题 / 作者与既有封面，仅更新当前路径与格式。
                 conn.execute(
                     r#"
                     UPDATE books
-                    SET title = ?2, author = ?3, format = ?4, file_path = ?5,
-                        cover_path = COALESCE(cover_path, ?6)
+                    SET format = ?3, file_path = ?4,
+                        cover_path = COALESCE(cover_path, ?5)
                     WHERE id = ?1
                     "#,
                     (
                         &existing_id,
-                        &entry.title,
-                        &entry.author,
                         &entry.format,
                         &entry.file_path,
                         &entry.cover_path,
@@ -173,8 +172,6 @@ impl DbState {
             INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash)
             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)
             ON CONFLICT(id) DO UPDATE SET
-                title      = excluded.title,
-                author     = excluded.author,
                 format     = excluded.format,
                 file_path  = excluded.file_path,
                 cover_path = COALESCE(excluded.cover_path, books.cover_path)
