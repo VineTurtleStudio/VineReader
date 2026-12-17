@@ -30,6 +30,76 @@ function coverInitial(title: string): string {
   return t ? t.slice(0, 1) : "📖";
 }
 
+interface ShelfCardProps {
+  book: BookMeta;
+  onOpen: (book: BookMeta) => void;
+  onRemove: (book: BookMeta) => void;
+}
+
+/** 书架单条卡片；封面加载失败时回退首字占位，避免破裂图标。 */
+function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
+  const [coverError, setCoverError] = useState(false);
+  const src = !coverError ? coverSrc(book.coverPath) : null;
+  return (
+    <div
+      className="shelf-card"
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(book)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onOpen(book);
+        }
+      }}
+    >
+      <div className="shelf-cover">
+        {src ? (
+          <img
+            src={src}
+            alt=""
+            draggable={false}
+            loading="lazy"
+            onError={() => setCoverError(true)}
+          />
+        ) : (
+          <span className="shelf-cover-placeholder" aria-hidden="true">
+            {coverInitial(book.title)}
+          </span>
+        )}
+      </div>
+      <div className="shelf-title">{book.title}</div>
+      <div className="shelf-author">
+        {book.author || book.format.toUpperCase()}
+      </div>
+      {book.progress > 0 && (
+        <div
+          className="shelf-progress"
+          aria-label={`阅读进度 ${Math.round(book.progress * 100)}%`}
+        >
+          <div
+            className="shelf-progress-bar"
+            style={{ width: `${Math.round(book.progress * 100)}%` }}
+          />
+        </div>
+      )}
+      <div className="shelf-card-actions">
+        <button
+          type="button"
+          className="anno-remove"
+          aria-label={`从书库移除《${book.title}》`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove(book);
+          }}
+        >
+          移除
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -317,62 +387,14 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           </div>
         ) : (
           <>
-          {visible.slice(0, limit).map((book) => {
-            const src = coverSrc(book.coverPath);
-            return (
-              <div
-                key={book.id}
-                className="shelf-card"
-                role="button"
-                tabIndex={0}
-                onClick={() => onOpenBook(book)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onOpenBook(book);
-                  }
-                }}
-              >
-                <div className="shelf-cover">
-                  {src ? (
-                    <img src={src} alt="" draggable={false} loading="lazy" />
-                  ) : (
-                    <span className="shelf-cover-placeholder" aria-hidden="true">
-                      {coverInitial(book.title)}
-                    </span>
-                  )}
-                </div>
-                <div className="shelf-title">{book.title}</div>
-                <div className="shelf-author">
-                  {book.author || book.format.toUpperCase()}
-                </div>
-                {book.progress > 0 && (
-                  <div
-                    className="shelf-progress"
-                    aria-label={`阅读进度 ${Math.round(book.progress * 100)}%`}
-                  >
-                    <div
-                      className="shelf-progress-bar"
-                      style={{ width: `${Math.round(book.progress * 100)}%` }}
-                    />
-                  </div>
-                )}
-                <div className="shelf-card-actions">
-                  <button
-                    type="button"
-                    className="anno-remove"
-                    aria-label={`从书库移除《${book.title}》`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void removeBook(book);
-                    }}
-                  >
-                    移除
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+          {visible.slice(0, limit).map((book) => (
+            <ShelfCard
+              key={book.id}
+              book={book}
+              onOpen={onOpenBook}
+              onRemove={removeBook}
+            />
+          ))}
           {hasMore && <div ref={sentinelRef} aria-hidden="true" />}
           </>
         )}
