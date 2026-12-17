@@ -41,7 +41,8 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     match ext.as_str() {
         "epub" => Some("epub"),
-        "mobi" => Some("mobi"),
+        // mobi / prc / pdb 同属 Palm MOBI 容器别名；内核按 BOOKMOBI 魔数判定，非 MOBI 打开时兜底报错。
+        "mobi" | "prc" | "pdb" => Some("mobi"),
         "azw3" | "azw" => Some("azw3"),
         "fb2" | "fbz" => Some("fb2"),
         "txt" => Some("txt"),

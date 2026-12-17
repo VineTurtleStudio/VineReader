@@ -33,7 +33,7 @@ import {
 } from "../lib/settings";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
-const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
+const FOLIATE_FORMATS = new Set(["epub", "mobi", "prc", "pdb", "azw3", "azw", "fb2", "cbz"]);
 
 interface FoliateStageProps {
   book: BookMeta;

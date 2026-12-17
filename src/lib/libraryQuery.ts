@@ -14,7 +14,7 @@ export interface ShelfQuery {
 }
 
 const GROUP_FORMATS: Record<Exclude<FormatGroup, "all">, string[]> = {
-  text: ["epub", "mobi", "azw3", "azw", "fb2", "fbz"],
+  text: ["epub", "mobi", "prc", "pdb", "azw3", "azw", "fb2", "fbz"],
   comic: ["folder", "cbz", "cbt", "cb7", "cbr"],
   pdf: ["pdf"],
   txt: ["txt"],

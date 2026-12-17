@@ -73,8 +73,9 @@ Windows 还需 WebView2 与 MSVC 生成工具；Linux 需 `libwebkit2gtk-4.1-dev
 
 ## 一期目标格式
 
-- **核心**：散图文件夹、CBZ、加密 CBZ、EPUB、MOBI。
-- **兼容项**：CBR / CB7 / CBT、AZW / AZW3、FB2、PDF、TXT。
+- **核心**：散图文件夹、CBZ、加密 CBZ、EPUB、MOBI（含 PRC / PDB Palm 容器别名，由内核按 `BOOKMOBI` 魔数判定）。
+- **兼容项**：CB7 / CBT、AZW / AZW3（不含商业 DRM）、FB2 / FBZ、PDF、TXT。
+- **不接入**：CBR / RAR（受限 unRAR 许可约束，一期不接）；Kindle KFX、Adobe ADEPT 等商业 / 私有 DRM 不破解、不绕过。
 - **二期 / 远期**：DjVu、DOCX / RTF / MD / HTML、有声书、DAISY。
 
 ## 功能取向（一期）
