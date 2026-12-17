@@ -44,7 +44,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
     if (!meta) return;
     setBusy(true);
     try {
-      await applyMetadata(book.id, meta.title, meta.author, meta.coverUrl);
+      await applyMetadata(book.id, meta.title, meta.author, meta.coverUrl || null);
       onApplied(book.id, meta);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

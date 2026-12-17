@@ -204,12 +204,14 @@ fn apply_metadata(
     state.apply_metadata(&book_id, &title, &author)?;
 
     if let Some(url) = cover_url.as_deref() {
-        let (bytes, ext) = metadata::download_cover(url)?;
-        let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
-        let cover_path = state.covers_dir().join(file_name);
-        std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
-        let abs = cover_path.to_string_lossy().into_owned();
-        state.set_cover(&book_id, &abs)?;
+        if !url.trim().is_empty() {
+            let (bytes, ext) = metadata::download_cover(url)?;
+            let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
+            let cover_path = state.covers_dir().join(file_name);
+            std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
+            let abs = cover_path.to_string_lossy().into_owned();
+            state.set_cover(&book_id, &abs)?;
+        }
     }
     Ok(())
 }
