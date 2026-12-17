@@ -177,6 +177,42 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     }
   }, [images, index]);
 
+  // 兜底：恢复进度跳到靠后页时，补取首页条目落封面，避免书架缺封面。
+  useEffect(() => {
+    if (images.length === 0 || coverSavedRef.current) return;
+    let cancelled = false;
+    (async () => {
+      const first = images[0];
+      let bytes = bytesCache.current.get(first);
+      if (!bytes) {
+        const raw = await call<number[]>("read_archive_entry", {
+          path: book.filePath,
+          name: first,
+          password,
+        });
+        if (cancelled) return;
+        bytes = Uint8Array.from(raw);
+        bytesCache.current.set(first, bytes);
+      }
+      coverSavedRef.current = true;
+      try {
+        const path = await call<string>("save_cover", {
+          bookId: book.id,
+          bytes: Array.from(bytes),
+          ext: extOf(first),
+        });
+        onCoverRef.current?.(book.id, path);
+      } catch {
+        // 封面提取失败不阻断阅读。
+      }
+    })().catch(() => {
+      // 口令未解锁 / 读取失败进入对应页时再按需加载。
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [images, book.id, book.filePath, password]);
+
   // 后台预取相邻页（±1），命中缓存后翻页无需再等待；失败不阻断当前页。
   useEffect(() => {
     if (images.length === 0 || needsPassword) return;
