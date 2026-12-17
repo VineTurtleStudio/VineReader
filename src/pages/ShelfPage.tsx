@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
@@ -19,6 +19,9 @@ interface ShelfPageProps {
   onRefresh: () => Promise<void>;
 }
 
+/** 首批与每批渲染的卡片数；大书库分批追加，控制首屏 DOM 与图片并发。 */
+const PAGE_SIZE = 60;
+
 /** 取书名首字符作占位封面字符；空书名回退为 📖。 */
 function coverInitial(title: string): string {
   const t = title.trim();
@@ -33,8 +36,31 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [limit, setLimit] = useState(PAGE_SIZE);
+  const pageRef = useRef<HTMLElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   const visible = filterAndSort(books, { keyword, group, sort });
+  const hasMore = limit < visible.length;
+
+  // 筛选 / 排序 / 关键词变化时重置分批。
+  useEffect(() => {
+    setLimit(PAGE_SIZE);
+  }, [keyword, group, sort]);
+
+  // 滚动接近末尾时追加下一批卡片，避免大书库一次性挂载全部 DOM。
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) setLimit((n) => n + PAGE_SIZE);
+      },
+      { root: pageRef.current, rootMargin: "600px" },
+    );
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [limit]);
 
   const exportBackup = async () => {
     if (!isTauri()) {
@@ -77,7 +103,8 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     }
   };
 
-  const pickAndScan = async () => {    if (!isTauri()) {
+  const pickAndScan = async () => {
+    if (!isTauri()) {
       setError("浏览器预览模式不可扫描本地目录，请用 pnpm dev 启动桌面端。");
       return;
     }
@@ -97,7 +124,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   };
 
   return (
-    <main className="page shelf-page">
+    <main ref={pageRef} className="page shelf-page">
       <section className="hero">
         <h1>本地书库，即将就绪</h1>
         <p>
@@ -164,7 +191,8 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
               : "没有匹配的书 — 调整关键词或筛选条件"}
           </div>
         ) : (
-          visible.map((book) => {
+          <>
+          {visible.slice(0, limit).map((book) => {
             const src = coverSrc(book.coverPath);
             return (
               <div
@@ -216,7 +244,9 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
                 </div>
               </div>
             );
-          })
+          })}
+          {hasMore && <div ref={sentinelRef} aria-hidden="true" />}
+          </>
         )}
       </section>
     </main>
