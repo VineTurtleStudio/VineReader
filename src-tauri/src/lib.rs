@@ -49,12 +49,13 @@ fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, String
     state.list_books()
 }
 
-/// 校验路径已入库且不含穿越组件；未登记路径拒绝访问。
+/// 校验路径已入库且不含穿越组件；未登记路径（或已登记散图目录之外的文件）拒绝访问。
 fn ensure_tracked(state: &tauri::State<'_, DbState>, raw: &str) -> Result<(), String> {
     if library::path_traverses(raw) {
         return Err("路径非法：包含目录穿越".to_string());
     }
-    if !state.path_is_tracked(raw)? {
+    let tracked = state.path_is_tracked(raw)? || state.path_under_tracked_dir(raw)?;
+    if !tracked {
         return Err("未入库的路径，禁止访问".to_string());
     }
     Ok(())

@@ -203,6 +203,25 @@ impl DbState {
         Ok(count > 0)
     }
 
+    /// 判断给定文件是否位于某个已登记的散图文件夹之内（目录前缀白名单）。
+    pub fn path_under_tracked_dir(&self, raw: &str) -> Result<bool, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT file_path FROM books WHERE format = 'folder'")
+            .map_err(|e| e.to_string())?;
+        let paths = stmt
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|e| e.to_string())?;
+        let file = Path::new(raw);
+        for p in paths {
+            let p = p.map_err(|e| e.to_string())?;
+            if crate::library::within_dir(Path::new(&p), file) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// 读取某一条书库记录。
     pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn

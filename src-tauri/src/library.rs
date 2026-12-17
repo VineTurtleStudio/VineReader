@@ -270,6 +270,13 @@ pub fn path_traverses(raw: &str) -> bool {
         .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
+/// 判断 `file` 是否位于 `dir` 目录之内（按路径组件比较，不跟随符号链接）。
+pub fn within_dir(dir: &Path, file: &Path) -> bool {
+    let d: Vec<_> = dir.components().collect();
+    let f: Vec<_> = file.components().collect();
+    f.len() > d.len() && f[..d.len()] == d[..]
+}
+
 /// 把书 ID 规整为安全文件名片段：保留字母数字、`-`、`_`、`.`，其余替换为 `_`，超长截断。
 /// 仅用于封面缓存命名，不参与路径拼接以外的用途。
 pub fn safe_file_name(raw: &str) -> String {
