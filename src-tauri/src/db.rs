@@ -423,6 +423,17 @@ impl DbState {
             .map_err(|e| e.to_string())
     }
 
+    /// 删除一条书籍条目，并连带清理其批注；仅移除本地库记录，不改动源文件。
+    pub fn delete_book(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM annotations WHERE book_id = ?1", (id,))
+            .map(|_| ())
+            .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM books WHERE id = ?1", (id,))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+
     /// 列出全部批注（备份导出用），按创建时间升序。
     pub fn list_all_annotations(&self) -> Result<Vec<Annotation>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;

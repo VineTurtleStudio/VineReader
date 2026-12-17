@@ -303,6 +303,12 @@ a {
   text-overflow: ellipsis;
 }
 
+.shelf-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: auto;
+}
+
 .shelf-progress {
   height: 4px;
   border-radius: 4px;

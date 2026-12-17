@@ -158,6 +158,15 @@ fn delete_annotation(
     state.delete_annotation(&id)
 }
 
+/// 移除一条书库条目并连带清理其批注；仅删本地库记录，不动源电子书文件。
+#[tauri::command]
+fn delete_book(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+) -> Result<(), String> {
+    state.delete_book(&book_id)
+}
+
 /// 列出压缩包内按自然排序的图片条目；加密包无口令时返回 NEEDS_PASSWORD。
 #[tauri::command]
 fn list_archive_images(
@@ -268,6 +277,7 @@ pub fn run() {
             list_annotations,
             upsert_annotation,
             delete_annotation,
+            delete_book,
             list_archive_images,
             read_archive_entry,
             lookup_metadata,

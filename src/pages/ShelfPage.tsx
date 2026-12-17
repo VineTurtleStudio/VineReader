@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
 import { exportLibrary } from "../lib/backup";
+import { deleteBook } from "../lib/books";
 import {
   filterAndSort,
   GROUP_OPTIONS,
@@ -59,8 +60,24 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     }
   };
 
-  const pickAndScan = async () => {
+  const removeBook = async (book: BookMeta) => {
     if (!isTauri()) {
+      setError("浏览器预览模式不可管理本地书库，请用桌面端启动。");
+      return;
+    }
+    const ok = window.confirm(
+      `从书库移除《${book.title}》？\n批注将一并清理，源电子书文件保留。`,
+    );
+    if (!ok) return;
+    try {
+      await deleteBook(book.id);
+      await onRefresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const pickAndScan = async () => {    if (!isTauri()) {
       setError("浏览器预览模式不可扫描本地目录，请用 pnpm dev 启动桌面端。");
       return;
     }
@@ -150,11 +167,15 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           visible.map((book) => {
             const src = coverSrc(book.coverPath);
             return (
-              <button
+              <div
                 key={book.id}
-                type="button"
                 className="shelf-card"
+                role="button"
+                tabIndex={0}
                 onClick={() => onOpenBook(book)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") onOpenBook(book);
+                }}
               >
                 <div className="shelf-cover">
                   {src ? (
@@ -180,7 +201,20 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
                     />
                   </div>
                 )}
-              </button>
+                <div className="shelf-card-actions">
+                  <button
+                    type="button"
+                    className="anno-remove"
+                    aria-label={`从书库移除《${book.title}》`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void removeBook(book);
+                    }}
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
             );
           })
         )}
