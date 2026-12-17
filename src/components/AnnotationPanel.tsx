@@ -55,31 +55,44 @@ export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPa
 
   const addBookmark = useCallback(async () => {
     const anchor = JSON.stringify({ fraction: currentFractionRef.current });
-    await upsertAnnotation({
-      bookId: book.id,
-      kind: "bookmark",
-      anchor,
-      excerpt: "",
-      note: "",
-    });
-    void refresh();
+    try {
+      await upsertAnnotation({
+        bookId: book.id,
+        kind: "bookmark",
+        anchor,
+        excerpt: "",
+        note: "",
+      });
+      void refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }, [book.id, refresh]);
 
   const saveNote = useCallback(async (item: Annotation, note: string) => {
-    await upsertAnnotation({
-      id: item.id,
-      bookId: book.id,
-      kind: item.kind,
-      anchor: item.anchor,
-      excerpt: item.excerpt,
-      note,
-    });
-    setAnnotations((prev) => prev.map((a) => (a.id === item.id ? { ...a, note } : a)));
+    try {
+      await upsertAnnotation({
+        id: item.id,
+        bookId: book.id,
+        kind: item.kind,
+        anchor: item.anchor,
+        excerpt: item.excerpt,
+        note,
+      });
+      setAnnotations((prev) => prev.map((a) => (a.id === item.id ? { ...a, note } : a)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
   }, [book.id]);
 
   const remove = useCallback(
     async (item: Annotation) => {
-      await deleteAnnotation(item.id);
+      try {
+        await deleteAnnotation(item.id);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+        return;
+      }
       if (item.kind === "highlight") {
         const anchor = anchorOf(item.anchor);
         if (typeof anchor.loc === "string" && anchor.loc) {
