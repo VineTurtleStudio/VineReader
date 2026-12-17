@@ -102,6 +102,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const resolved = resolveTheme(theme);
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
+  const searchingRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -253,7 +254,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const runSearch = async (raw: string) => {
     const view = viewRef.current;
     const q = raw.trim();
-    if (!view || !q || searching) return;
+    if (!view || !q || searchingRef.current) return;
+    searchingRef.current = true;
     setSearching(true);
     setActiveCfi(null);
     try {
@@ -261,6 +263,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
     } catch {
       setHits([]);
     } finally {
+      searchingRef.current = false;
       setSearching(false);
     }
   };

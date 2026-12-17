@@ -32,6 +32,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
+  const bytesPathRef = useRef<string | null>(null);
   const renderTaskRef = useRef<{ cancel(): void } | null>(null);
   const coverSavedRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
@@ -66,10 +67,11 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
       if (cancelled) return;
 
-      if (!bytesRef.current) {
+      if (!bytesRef.current || bytesPathRef.current !== book.filePath) {
         const bytes = await call<number[]>("read_file_bytes", { path: book.filePath });
         if (cancelled) return;
         bytesRef.current = Uint8Array.from(bytes);
+        bytesPathRef.current = book.filePath;
       }
 
       const doc = await pdfjsLib.getDocument({

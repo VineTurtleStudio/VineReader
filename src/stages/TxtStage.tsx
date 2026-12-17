@@ -42,6 +42,7 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
     call<number[]>("read_file_bytes", { path: book.filePath })
       .then((bytes) => {
         if (cancelled) return;
+        restoredRef.current = false;
         const decoded = decodeBytes(Uint8Array.from(bytes));
         setText(decoded);
         // 重新打开时定位到上次读到的段落；先把批次加载到覆盖目标段落。
