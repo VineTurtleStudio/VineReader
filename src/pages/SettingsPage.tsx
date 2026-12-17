@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { save } from "@tauri-apps/plugin-dialog";
 import {
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
@@ -11,6 +12,11 @@ import {
   type ThemeMode,
 } from "../lib/settings";
 import { listSources, removeSource, type SourceEntry } from "../lib/sources";
+import {
+  exportDiagnostic,
+  getDiagnosticInfo,
+  type OpenFailureEntry,
+} from "../lib/diagnostics";
 import { isTauri } from "../lib/tauri";
 
 interface SettingsPageProps {
@@ -37,6 +43,10 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
   const [sources, setSources] = useState<SourceEntry[]>([]);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [failures, setFailures] = useState<OpenFailureEntry[]>([]);
+  const [diagError, setDiagError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const refreshSources = async () => {
     if (!isTauri()) return;
@@ -48,8 +58,40 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
     }
   };
 
+  const refreshDiagnostics = async () => {
+    if (!isTauri()) return;
+    try {
+      const info = await getDiagnosticInfo();
+      setFailures(info.open_failures ?? []);
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const exportDiag = async () => {
+    if (!isTauri()) return;
+    setExporting(true);
+    setDiagError(null);
+    setNotice(null);
+    try {
+      const target = await save({
+        defaultPath: "vine-reader-diagnostic.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof target === "string") {
+        await exportDiagnostic(target);
+        setNotice("诊断信息已导出到所选文件。");
+      }
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   useEffect(() => {
     void refreshSources();
+    void refreshDiagnostics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -194,6 +236,45 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             ))}
           </ul>
         )}
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-subtitle">诊断 · 最近打开失败</h2>
+        <p className="settings-hint">
+          这里记录最近打开失败的书籍、阶段与错误摘要（不含正文与口令）；复现问题后可导出诊断信息便于反馈。
+        </p>
+        {diagError && <p className="shelf-error" role="alert">{diagError}</p>}
+        {notice && <p className="shelf-notice" role="status">{notice}</p>}
+        {!isTauri() ? (
+          <p className="settings-hint">浏览器预览不可读取本地诊断，请用桌面端启动。</p>
+        ) : failures.length === 0 ? (
+          <p className="settings-hint">最近没有打开失败记录。</p>
+        ) : (
+          <ul className="source-list" aria-label="最近打开失败记录">
+            {failures.map((f, i) => (
+              <li key={`${f.bookId}-${i}`} className="source-row">
+                <div className="source-info">
+                  <span className="source-path" title={f.filePath}>
+                    {f.title || f.filePath}
+                  </span>
+                  <span className="source-meta">
+                    {f.format.toUpperCase()} · {f.phase} ·{" "}
+                    {f.at > 0 ? new Date(f.at * 1000).toLocaleString() : ""}
+                  </span>
+                  <span className="source-meta failure-message">{f.message}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button
+          type="button"
+          className="nav-btn"
+          disabled={!isTauri() || exporting}
+          onClick={() => void exportDiag()}
+        >
+          {exporting ? "导出中…" : "导出诊断信息"}
+        </button>
       </section>
     </div>
   );
