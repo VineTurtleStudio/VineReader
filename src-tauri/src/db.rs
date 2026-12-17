@@ -119,6 +119,7 @@ impl DbState {
                 updated_at  INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_anno_book ON annotations(book_id, created_at);
+            CREATE INDEX IF NOT EXISTS idx_books_hash ON books(hash);
             "#,
         )
         .map_err(|e| e.to_string())
