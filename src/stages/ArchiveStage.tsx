@@ -56,6 +56,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   const urlCache = useRef(new Map<string, string>());
   const bytesCache = useRef(new Map<string, Uint8Array>());
   const coverSavedRef = useRef(false);
+  const restoredRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -73,6 +74,14 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
         if (cancelled) return;
         setImages(list);
         setNeedsPassword(false);
+        // 首次解锁后回到上次阅读的页；口令重试不覆盖已翻到的位置。
+        if (!restoredRef.current && list.length > 1) {
+          restoredRef.current = true;
+          const saved = book.progress;
+          if (Number.isFinite(saved) && saved > 0.001) {
+            setIndex(Math.min(list.length - 1, Math.round(saved * (list.length - 1))));
+          }
+        }
       })
       .catch((e) => {
         if (cancelled) return;

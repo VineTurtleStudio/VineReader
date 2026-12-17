@@ -90,6 +90,13 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       }
 
       docRef.current = doc;
+      // 重新打开时回到上次阅读页码；进度为 0 或无效时从首页开始。
+      const saved = book.progress;
+      const startIndex =
+        Number.isFinite(saved) && saved > 0.001 && doc.numPages > 1
+          ? Math.min(doc.numPages - 1, Math.round(saved * (doc.numPages - 1)))
+          : 0;
+      setIndex(startIndex);
       setNumPages(doc.numPages);
       setNeedsPassword(false);
       setLoading(false);

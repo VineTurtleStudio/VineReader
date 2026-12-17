@@ -30,6 +30,8 @@ export type FoliateViewHandle = HTMLElement & {
   goRight(): void;
   /** 跳转到目录项 href 或章节索引。 */
   goTo(target: string | number): Promise<unknown>;
+  /** 按全书进度比例（0–1）定位到对应章节与锚点。 */
+  goToFraction(frac: number): Promise<unknown>;
   /** 读取当前已渲染的章节内容。 */
   renderer: { getContents(): FoliateContent[]; setStyles(styles: string): void };
   /** 按 CFI 锚点绘制/移除高亮；value 带 FOLIATE_SEARCH_PREFIX 走搜索 CFI。 */

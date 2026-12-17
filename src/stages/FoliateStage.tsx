@@ -183,6 +183,17 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
 
         await view.open(file);
         if (cancelled) return;
+
+        // 重新打开时回到上次阅读位置；进度为 0 / 无效 / 接近末尾时从首页开始。
+        const saved = book.progress;
+        if (Number.isFinite(saved) && saved > 0.001 && saved < 0.999) {
+          try {
+            await view.goToFraction(saved);
+          } catch {
+            // 进度锚点失效时沿用首页，不阻断阅读。
+          }
+        }
+        if (cancelled) return;
         void restoreHighlights(view);
 
         const m = view.book?.metadata;

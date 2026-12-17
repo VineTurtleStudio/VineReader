@@ -47,7 +47,13 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     setError(null);
     call<string[]>("list_directory_images", { dir: book.filePath })
       .then((list) => {
-        if (!cancelled) setImages(list);
+        if (cancelled) return;
+        setImages(list);
+        // 重新打开时回到上次阅读的页；进度为 0 或无效时从首页开始。
+        const saved = book.progress;
+        if (list.length > 1 && Number.isFinite(saved) && saved > 0.001) {
+          setIndex(Math.min(list.length - 1, Math.round(saved * (list.length - 1))));
+        }
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
