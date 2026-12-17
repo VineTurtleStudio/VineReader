@@ -86,6 +86,9 @@ export function ReaderPage({
           ← 返回书架
         </button>
         <span className="reader-title">{book.title}</span>
+        <span className="reader-progress" aria-label="阅读进度">
+          {Math.round(fraction * 100)}%
+        </span>
         <button
           type="button"
           className="nav-btn"
