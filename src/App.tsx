@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { TopBar, type View } from "./components/TopBar";
+import { SideBar } from "./components/SideBar";
+import type { View } from "./types/view";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
 import { call, isTauri } from "./lib/tauri";
@@ -46,18 +47,20 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <TopBar view={view} onNavigate={setView} />
-      {view === "shelf" ? (
-        <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
-      ) : (
-        <ReaderPage
-          book={currentBook}
-          onBack={backToShelf}
-          onCoverSaved={handleCoverSaved}
-          onProgress={handleProgress}
-          onMetadataApplied={refreshBooks}
-        />
-      )}
+      <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} />
+      <main className="main-area">
+        {view === "shelf" ? (
+          <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
+        ) : (
+          <ReaderPage
+            book={currentBook}
+            onBack={backToShelf}
+            onCoverSaved={handleCoverSaved}
+            onProgress={handleProgress}
+            onMetadataApplied={refreshBooks}
+          />
+        )}
+      </main>
     </div>
   );
 }

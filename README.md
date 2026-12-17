@@ -89,9 +89,9 @@ src/                       前端（React 18 + Vite + TypeScript）
   App.tsx                  视图切换与全局布局
   pages/                   书架页 / 阅读器页
   stages/                  阅读阶段：foliate 文字书 / PDF / 散图图集 / 漫画包 / TXT
-  components/              通用组件（顶栏 / 批注面板 / 元数据校对面板）
+  components/              通用组件（侧边导航栏 / 批注面板 / 元数据校对面板）
   lib/                     Tauri 调用封装、阅读器内核封装、批注与元数据客户端
-  types/                   共享类型定义（书籍 / 批注 / 在线元数据）
+  types/                   共享类型定义（视图 / 书籍 / 批注 / 在线元数据）
   styles/                  全局样式与主题变量（明暗双色）
 src-tauri/
   src/lib.rs               Tauri 入口、命令注册、状态管理与受控校验
