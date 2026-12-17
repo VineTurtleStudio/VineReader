@@ -3,6 +3,7 @@ import { call } from "../lib/tauri";
 import type { BookMeta } from "../types/book";
 import { downsampleBlob } from "../lib/imageDownsample";
 import type { StageNav } from "../types/view";
+import { useImageZoom } from "../lib/useImageZoom";
 
 interface FolderStageProps {
   book: BookMeta;
@@ -38,6 +39,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   const urlCache = useRef(new Map<string, string>());
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+  const { zoom, onLoad, zoomIn, zoomOut, reset, imgStyle } = useImageZoom();
 
   // 加载目录图片清单
   useEffect(() => {
@@ -158,7 +160,15 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       {!error && images.length > 0 && (
         <>
           <div className="stage-canvas stage-canvas--comic">
-            {blobUrl && <img src={blobUrl} alt={`第 ${index + 1} 页`} draggable={false} />}
+            {blobUrl && (
+              <img
+                src={blobUrl}
+                alt={`第 ${index + 1} 页`}
+                draggable={false}
+                onLoad={onLoad}
+                style={imgStyle}
+              />
+            )}
           </div>
           <div className="stage-nav">
             <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
@@ -167,6 +177,20 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
             <span className="stage-meta">
               {book.title} · {index + 1} / {images.length}
             </span>
+            <div className="font-size-group" aria-label="图像缩放">
+              <button type="button" className="nav-btn" aria-label="缩小" onClick={zoomOut}>
+                －
+              </button>
+              <span className="font-size-value" title="缩放比例">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button type="button" className="nav-btn" aria-label="放大" onClick={zoomIn}>
+                ＋
+              </button>
+              <button type="button" className="nav-btn" aria-label="复位缩放" onClick={reset}>
+                适应
+              </button>
+            </div>
             <button
               type="button"
               className="nav-btn"

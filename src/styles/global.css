@@ -407,6 +407,16 @@ a {
   user-select: none;
 }
 
+/* 图集 / 漫画：放大后从起始对齐，容器滚动查看细节；未放大时图片居中。 */
+.stage-canvas--comic {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.stage-canvas--comic img {
+  margin: auto;
+}
+
 .stage-canvas--pdf canvas {
   max-width: 100%;
   height: auto;
