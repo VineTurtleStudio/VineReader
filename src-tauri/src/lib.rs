@@ -1,6 +1,7 @@
 mod archive;
 mod db;
 mod library;
+mod metadata;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -8,6 +9,7 @@ use tauri::Manager;
 
 use db::{Annotation, AnnotationInput, DbState};
 use library::BookEntry;
+use metadata::OnlineMeta;
 
 fn now_secs() -> i64 {
     SystemTime::now()
@@ -147,6 +149,42 @@ fn read_archive_entry(
     archive::read_archive_entry(&p, &name, password.as_deref())
 }
 
+/// 在线查询某本书的元数据候选（Open Library 优先，Google Books 兜底）。
+/// 仅在用户触发时按需请求；匹配不到返回 `Ok(None)`，不静默覆盖本地记录。
+#[tauri::command]
+fn lookup_metadata(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+) -> Result<Option<OnlineMeta>, String> {
+    let book = state
+        .get_book(&book_id)?
+        .ok_or_else(|| "书库条目不存在".to_string())?;
+    metadata::lookup(&book.title, &book.author)
+}
+
+/// 回填在线校对后的标题 / 作者；若提供封面地址则下载存入本地缓存。
+/// 不回写源电子书文件；未确认前不会改动本地记录。
+#[tauri::command]
+fn apply_metadata(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    title: String,
+    author: String,
+    cover_url: Option<String>,
+) -> Result<(), String> {
+    state.apply_metadata(&book_id, &title, &author)?;
+
+    if let Some(url) = cover_url.as_deref() {
+        let (bytes, ext) = metadata::download_cover(url)?;
+        let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
+        let cover_path = state.covers_dir().join(file_name);
+        std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
+        let abs = cover_path.to_string_lossy().into_owned();
+        state.set_cover(&book_id, &abs)?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -173,7 +211,9 @@ pub fn run() {
             upsert_annotation,
             delete_annotation,
             list_archive_images,
-            read_archive_entry
+            read_archive_entry,
+            lookup_metadata,
+            apply_metadata
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

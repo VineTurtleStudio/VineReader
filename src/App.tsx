@@ -55,6 +55,7 @@ export default function App() {
           onBack={backToShelf}
           onCoverSaved={handleCoverSaved}
           onProgress={handleProgress}
+          onMetadataApplied={refreshBooks}
         />
       )}
     </div>

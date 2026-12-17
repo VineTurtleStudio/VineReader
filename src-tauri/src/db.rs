@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use crate::library::BookEntry;
@@ -190,7 +190,47 @@ impl DbState {
         Ok(abs)
     }
 
-    /// 读取全部书库条目，按入库时间排序。
+    /// 读取某一条书库记录。
+    pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                r#"
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at
+                FROM books WHERE id = ?1
+                "#,
+            )
+            .map_err(|e| e.to_string())?;
+        let row = stmt
+            .query_row([id], |row| {
+                Ok(BookEntry {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    author: row.get(2)?,
+                    format: row.get(3)?,
+                    cover_path: row.get(4)?,
+                    file_path: row.get(5)?,
+                    progress: row.get(6)?,
+                    added_at: row.get(7)?,
+                })
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        Ok(row)
+    }
+
+    /// 回填在线校对后的标题 / 作者；保留进度、封面与源文件路径，不回写原文件。
+    pub fn apply_metadata(&self, id: &str, title: &str, author: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET title = ?2, author = ?3 WHERE id = ?1",
+            (id, title, author),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// 列出全部书库条目，按入库时间排序。
     pub fn list_books(&self) -> Result<Vec<BookEntry>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn

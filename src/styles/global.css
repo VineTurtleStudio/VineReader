@@ -401,6 +401,47 @@ a {
   outline: 1px solid var(--accent);
 }
 
+/* ---- 元数据校对候选 ---- */
+.meta-candidate {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px;
+  background: var(--surface);
+}
+
+.meta-cover {
+  width: 96px;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: 8px;
+  background: var(--surface-2);
+  align-self: center;
+}
+
+.meta-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.meta-title {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.meta-author {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.meta-source {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* ---- 加密口令框 ---- */
 .password-box {
   border: 1px solid var(--line);

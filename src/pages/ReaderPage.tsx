@@ -6,16 +6,27 @@ import { PdfStage } from "../stages/PdfStage";
 import { ArchiveStage } from "../stages/ArchiveStage";
 import { TxtStage } from "../stages/TxtStage";
 import { AnnotationPanel } from "../components/AnnotationPanel";
+import { MetadataPanel } from "../components/MetadataPanel";
+
+type Panel = "none" | "annotations" | "metadata";
 
 interface ReaderPageProps {
   book: BookMeta | null;
   onBack: () => void;
   onCoverSaved?: (bookId: string, coverPath: string) => void;
   onProgress?: (bookId: string, progress: number) => void;
+  /** 元数据回填成功后回调，便于刷新书架。 */
+  onMetadataApplied?: () => void;
 }
 
-export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPageProps) {
-  const [panelOpen, setPanelOpen] = useState(false);
+export function ReaderPage({
+  book,
+  onBack,
+  onCoverSaved,
+  onProgress,
+  onMetadataApplied,
+}: ReaderPageProps) {
+  const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
 
   const handleProgress = useCallback(
@@ -25,6 +36,9 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
     },
     [onProgress],
   );
+
+  const togglePanel = (next: Panel) =>
+    setPanel((cur) => (cur === next ? "none" : next));
 
   if (!book) {
     return (
@@ -44,10 +58,18 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
         <button
           type="button"
           className="nav-btn"
-          aria-pressed={panelOpen}
-          onClick={() => setPanelOpen((v) => !v)}
+          aria-pressed={panel === "annotations"}
+          onClick={() => togglePanel("annotations")}
         >
           批注
+        </button>
+        <button
+          type="button"
+          className="nav-btn"
+          aria-pressed={panel === "metadata"}
+          onClick={() => togglePanel("metadata")}
+        >
+          校对
         </button>
       </div>
       <div className="reader-body">
@@ -64,7 +86,12 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
             <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           )}
         </div>
-        {panelOpen && <AnnotationPanel book={book} currentFraction={fraction} />}
+        {panel === "annotations" && (
+          <AnnotationPanel book={book} currentFraction={fraction} />
+        )}
+        {panel === "metadata" && (
+          <MetadataPanel book={book} onApplied={() => onMetadataApplied?.()} />
+        )}
       </div>
     </main>
   );
