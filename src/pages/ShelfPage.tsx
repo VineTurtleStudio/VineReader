@@ -42,9 +42,10 @@ function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
   const src = !coverError ? coverSrc(book.coverPath) : null;
   return (
     <div
-      className="shelf-card"
+      className={`shelf-card${book.missing ? " is-missing" : ""}`}
       role="button"
       tabIndex={0}
+      aria-label={book.missing ? `《${book.title}》文件已失效` : `打开《${book.title}》`}
       onClick={() => onOpen(book)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -67,10 +68,11 @@ function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
             {coverInitial(book.title)}
           </span>
         )}
+        {book.missing && <span className="shelf-missing-badge">已失效</span>}
       </div>
       <div className="shelf-title">{book.title}</div>
       <div className="shelf-author">
-        {book.author || book.format.toUpperCase()}
+        {book.missing ? "源文件不存在" : book.author || book.format.toUpperCase()}
       </div>
       {book.progress > 0 && (
         <div

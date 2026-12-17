@@ -294,6 +294,7 @@ impl DbState {
                     file_path: row.get(5)?,
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
+                    missing: false,
                 })
             })
             .optional()
@@ -338,6 +339,7 @@ impl DbState {
                     file_path: row.get(5)?,
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
+                    missing: false,
                 })
             })
             .map_err(|e| e.to_string())?;

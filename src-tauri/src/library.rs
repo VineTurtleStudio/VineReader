@@ -17,6 +17,9 @@ pub struct BookEntry {
     pub file_path: String,
     pub progress: f64,
     pub added_at: i64,
+    /// 源文件 / 目录当前是否不存在（仅标注，不自动删除）。
+    #[serde(default)]
+    pub missing: bool,
 }
 
 /// 可作为散图文件夹收录的图片扩展名。
@@ -175,6 +178,7 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
         file_path,
         progress: 0.0,
         added_at: 0,
+        missing: false,
     }
 }
 
@@ -195,6 +199,7 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         file_path,
         progress: 0.0,
         added_at: 0,
+        missing: false,
     }
 }
 

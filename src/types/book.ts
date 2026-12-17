@@ -12,6 +12,8 @@ export interface BookMeta {
   /** 阅读进度 0–1。 */
   progress: number;
   addedAt: number;
+  /** 源文件 / 目录当前是否不存在（仅标注，不自动删除）。 */
+  missing: boolean;
 }
 
 /** 阅读器内定位信息（章节 / 页码 / 锚点），批注定位复用。 */

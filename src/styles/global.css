@@ -352,9 +352,30 @@ a {
 }
 
 .shelf-cover {
+  position: relative;
   aspect-ratio: 3 / 4;
   border-radius: 10px;
   background: var(--surface-2);
+}
+
+.shelf-missing-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  background: var(--danger, #b3402e);
+}
+
+.shelf-card.is-missing {
+  opacity: 0.62;
+}
+
+.shelf-card.is-missing .shelf-author {
+  color: var(--danger, #b3402e);
 }
 
 .shelf-title {

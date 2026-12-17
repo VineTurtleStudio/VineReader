@@ -125,9 +125,14 @@ fn add_paths(
 }
 
 /// 返回当前书库全部条目。
+/// 返回当前书库全部条目；逐条标注源文件 / 目录是否已不存在（仅标注，不自动删除）。
 #[tauri::command]
 fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, String> {
-    state.list_books()
+    let mut entries = state.list_books()?;
+    for entry in &mut entries {
+        entry.missing = !Path::new(&entry.file_path).exists();
+    }
+    Ok(entries)
 }
 
 /// 校验路径已入库且不含穿越组件；未登记路径（或已登记散图目录之外的文件）拒绝访问。
