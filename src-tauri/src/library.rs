@@ -22,6 +22,17 @@ pub struct BookEntry {
 /// 可作为散图文件夹收录的图片扩展名。
 const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
 
+/// 扫描时忽略的系统垃圾文件名（小写比对）；隐藏目录以 `.` 开头一并跳过。
+const IGNORE_FILES: &[&str] = &[".ds_store", "thumbs.db", "desktop.ini", ".directory"];
+
+fn is_hidden_dir(name: &str) -> bool {
+    name.starts_with('.')
+}
+
+fn is_ignore_file(name: &str) -> bool {
+    IGNORE_FILES.contains(&name.to_lowercase().as_str())
+}
+
 /// 按扩展名判定一期可识别的电子书 / 压缩包格式。
 pub fn detect_format(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
@@ -65,9 +76,12 @@ fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
 
     for item in read_dir.flatten() {
         let path = item.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
         if path.is_dir() {
-            subdirs.push(path);
-        } else {
+            if !is_hidden_dir(name) {
+                subdirs.push(path);
+            }
+        } else if !is_ignore_file(name) {
             files.push(path);
         }
     }
@@ -113,11 +127,12 @@ fn dir_contains_book(dir: &Path) -> bool {
     };
     for item in read_dir.flatten() {
         let path = item.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
         if path.is_dir() {
-            if dir_contains_book(&path) {
+            if !is_hidden_dir(name) && dir_contains_book(&path) {
                 return true;
             }
-        } else if detect_format(&path).is_some() {
+        } else if !is_ignore_file(name) && detect_format(&path).is_some() {
             return true;
         }
     }
@@ -130,12 +145,13 @@ fn dir_contains_image(dir: &Path) -> bool {
     };
     for item in read_dir.flatten() {
         let path = item.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
         if path.is_dir() {
-            if dir_contains_image(&path) {
+            if !is_hidden_dir(name) && dir_contains_image(&path) {
                 return true;
             }
         } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-            if is_image_ext(&ext.to_lowercase()) {
+            if !is_ignore_file(name) && is_image_ext(&ext.to_lowercase()) {
                 return true;
             }
         }
