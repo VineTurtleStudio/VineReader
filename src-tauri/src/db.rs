@@ -381,4 +381,52 @@ impl DbState {
             .map(|_| ())
             .map_err(|e| e.to_string())
     }
+
+    /// 列出全部批注（备份导出用），按创建时间升序。
+    pub fn list_all_annotations(&self) -> Result<Vec<Annotation>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                r#"
+                SELECT id, book_id, kind, anchor, excerpt, note, created_at, updated_at
+                FROM annotations
+                ORDER BY created_at ASC
+                "#,
+            )
+            .map_err(|e| e.to_string())?;
+
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(Annotation {
+                    id: row.get(0)?,
+                    book_id: row.get(1)?,
+                    kind: row.get(2)?,
+                    anchor: row.get(3)?,
+                    excerpt: row.get(4)?,
+                    note: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// 组装书库与批注的完整备份快照；仅读本地库，不回写源电子书文件。
+    pub fn export_dump(&self) -> Result<serde_json::Value, String> {
+        let books = self.list_books()?;
+        let annotations = self.list_all_annotations()?;
+        Ok(serde_json::json!({
+            "app": "VineReader",
+            "version": 1,
+            "exported_at": now_secs(),
+            "books": books,
+            "annotations": annotations,
+        }))
+    }
 }

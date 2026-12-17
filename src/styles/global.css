@@ -206,6 +206,12 @@ a {
   font-size: 13px;
 }
 
+.shelf-notice {
+  margin: 12px 0 0;
+  color: var(--accent-strong);
+  font-size: 13px;
+}
+
 /* ---- 书架封面墙 ---- */
 .shelf-toolbar {
   display: flex;

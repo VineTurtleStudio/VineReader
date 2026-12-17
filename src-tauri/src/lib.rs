@@ -217,6 +217,25 @@ fn apply_metadata(
     Ok(())
 }
 
+/// 把书库与批注序列化为 JSON 备份，写出到用户选定的路径；不改动任何源电子书文件。
+#[tauri::command]
+fn export_library(
+    state: tauri::State<'_, DbState>,
+    target_path: String,
+) -> Result<String, String> {
+    if library::path_traverses(&target_path) {
+        return Err("导出路径非法：包含目录穿越".to_string());
+    }
+    let dump = state.export_dump()?;
+    let json = serde_json::to_string_pretty(&dump).map_err(|e| e.to_string())?;
+    let p = library::normalize_path(&target_path);
+    if let Some(parent) = p.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&p, json).map_err(|e| e.to_string())?;
+    Ok(p.to_string_lossy().into_owned())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -245,7 +264,8 @@ pub fn run() {
             list_archive_images,
             read_archive_entry,
             lookup_metadata,
-            apply_metadata
+            apply_metadata,
+            export_library
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

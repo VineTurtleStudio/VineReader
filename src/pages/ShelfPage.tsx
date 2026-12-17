@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, save } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
+import { exportLibrary } from "../lib/backup";
 import {
   filterAndSort,
   GROUP_OPTIONS,
@@ -29,8 +30,34 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [keyword, setKeyword] = useState("");
   const [group, setGroup] = useState<FormatGroup>("all");
   const [sort, setSort] = useState<SortKey>("recent");
+  const [exporting, setExporting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const visible = filterAndSort(books, { keyword, group, sort });
+
+  const exportBackup = async () => {
+    if (!isTauri()) {
+      setError("浏览器预览模式不可导出，请用桌面端启动。");
+      return;
+    }
+    setExporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const target = await save({
+        defaultPath: "vine-reader-backup.json",
+        filters: [{ name: "JSON", extensions: ["json"] }],
+      });
+      if (typeof target === "string") {
+        await exportLibrary(target);
+        setNotice("备份已导出到所选文件。");
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const pickAndScan = async () => {
     if (!isTauri()) {
@@ -66,6 +93,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           </button>
         </div>
         {error && <p className="shelf-error" role="alert">{error}</p>}
+        {notice && <p className="shelf-notice" role="status">{notice}</p>}
       </section>
 
       <section className="shelf-toolbar" aria-label="书库筛选与排序">
@@ -101,6 +129,14 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          className="nav-btn"
+          onClick={exportBackup}
+          disabled={exporting}
+        >
+          {exporting ? "导出中…" : "导出备份"}
+        </button>
       </section>
 
       <section className="shelf-grid" aria-label="书架">
