@@ -2,13 +2,14 @@ import { useState } from "react";
 import { TopBar, type View } from "./components/TopBar";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
+import type { BookMeta } from "./types/book";
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");
-  const [currentBookId, setCurrentBookId] = useState<string | null>(null);
+  const [currentBook, setCurrentBook] = useState<BookMeta | null>(null);
 
-  const openBook = (id: string) => {
-    setCurrentBookId(id);
+  const openBook = (book: BookMeta) => {
+    setCurrentBook(book);
     setView("reader");
   };
 
@@ -20,7 +21,7 @@ export default function App() {
       {view === "shelf" ? (
         <ShelfPage onOpenBook={openBook} />
       ) : (
-        <ReaderPage bookId={currentBookId} onBack={backToShelf} />
+        <ReaderPage book={currentBook} onBack={backToShelf} />
       )}
     </div>
   );

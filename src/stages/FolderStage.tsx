@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState } from "react";
+import { call } from "../lib/tauri";
+import type { BookMeta } from "../types/book";
+
+interface FolderStageProps {
+  book: BookMeta;
+}
+
+function mimeByPath(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase();
+  switch (ext) {
+    case "png":
+      return "image/png";
+    case "gif":
+      return "image/gif";
+    case "webp":
+      return "image/webp";
+    case "bmp":
+      return "image/bmp";
+    case "avif":
+      return "image/avif";
+    default:
+      return "image/jpeg";
+  }
+}
+
+export function FolderStage({ book }: FolderStageProps) {
+  const [images, setImages] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const urlCache = useRef(new Map<string, string>());
+
+  // 加载目录图片清单
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    call<string[]>("list_directory_images", { dir: book.filePath })
+      .then((list) => {
+        if (!cancelled) setImages(list);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.filePath]);
+
+  // 按需加载当前页图片并缓存 blob URL
+  useEffect(() => {
+    if (images.length === 0) return;
+    let cancelled = false;
+    const path = images[index];
+    const cached = urlCache.current.get(path);
+    if (cached) {
+      setBlobUrl(cached);
+      return;
+    }
+    (async () => {
+      const bytes = await call<number[]>("read_file_bytes", { path });
+      if (cancelled) return;
+      const blob = new Blob([Uint8Array.from(bytes)], { type: mimeByPath(path) });
+      const url = URL.createObjectURL(blob);
+      urlCache.current.set(path, url);
+      setBlobUrl(url);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [images, index]);
+
+  // 离开阶段时释放全部 blob URL
+  useEffect(() => {
+    const cache = urlCache.current;
+    return () => {
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  const prev = () => setIndex((i) => Math.max(0, i - 1));
+  const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+
+  return (
+    <div className="stage-wrap">
+      {error && (
+        <div className="stage-error" role="alert">
+          打开图集失败：{error}
+        </div>
+      )}
+      {!error && images.length === 0 && (
+        <div className="stage-empty">该文件夹内未识别到图片</div>
+      )}
+      {!error && images.length > 0 && (
+        <>
+          <div className="stage-canvas stage-canvas--comic">
+            {blobUrl && <img src={blobUrl} alt={`第 ${index + 1} 页`} draggable={false} />}
+          </div>
+          <div className="stage-nav">
+            <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
+              ← 上一页
+            </button>
+            <span className="stage-meta">
+              {book.title} · {index + 1} / {images.length}
+            </span>
+            <button
+              type="button"
+              className="nav-btn"
+              onClick={next}
+              disabled={index === images.length - 1}
+            >
+              下一页 →
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

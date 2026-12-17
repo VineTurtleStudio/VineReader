@@ -195,3 +195,71 @@ a {
   background: var(--surface);
   line-height: 1.7;
 }
+
+/* ---- 阅读器阶段（foliate / PDF / 图集） ---- */
+.stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.stage-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-height: 420px;
+  overflow: auto;
+  padding: 16px;
+}
+
+.stage-canvas img {
+  max-width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.stage-canvas--pdf canvas {
+  max-width: 100%;
+  height: auto;
+  box-shadow: var(--shadow);
+}
+
+.stage-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.stage-meta {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.stage-error {
+  border: 1px solid #e0b3ac;
+  background: #fbeeea;
+  color: #b3402f;
+  border-radius: var(--radius);
+  padding: 16px;
+  line-height: 1.6;
+}
+
+.stage-empty {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 48px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+.shelf-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 10px;
+}

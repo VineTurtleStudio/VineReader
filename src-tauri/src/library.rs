@@ -1,7 +1,7 @@
-//! 书库扫描与条目类型（P0 骨架）。
+//! 书库扫描与条目类型（P0）。
 //!
-//! 当前只做扩展名识别与条目归集，不解析正文、不提取封面；
-//! 内容解析、封面提取、元数据校对与 SQLite 持久化在后续阶段接入。
+//! 当前做扩展名识别、条目归集与散图文件夹判定；不解析正文、不提取封面。
+//! 内容解析、封面提取、元数据校对在阅读器与元数据阶段接入。
 
 use std::path::{Path, PathBuf};
 
@@ -19,7 +19,10 @@ pub struct BookEntry {
     pub added_at: i64,
 }
 
-/// 按扩展名判定一期可识别的格式；散图文件夹作为条目类型在内核接入后补充。
+/// 可作为散图文件夹收录的图片扩展名。
+const IMAGE_EXTS: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
+
+/// 按扩展名判定一期可识别的电子书 / 压缩包格式。
 pub fn detect_format(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_str()?.to_lowercase();
     match ext.as_str() {
@@ -37,9 +40,13 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
     }
 }
 
-/// 递归扫描目录，归集受支持的电子书/压缩包文件。
+fn is_image_ext(ext: &str) -> bool {
+    IMAGE_EXTS.contains(&ext)
+}
+
+/// 递归扫描目录，归集受支持的电子书 / 压缩包文件与散图文件夹。
 ///
-/// 扫描只读源文件，不修改、不回写任何条目；文件移动/改名后的哈希重关联在持久化阶段实现。
+/// 扫描只读源文件，不修改、不回写任何条目。
 pub fn scan_directory(dir: &Path) -> Vec<BookEntry> {
     let mut entries = Vec::new();
     walk(dir, &mut entries);
@@ -51,27 +58,193 @@ fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
         return;
     };
 
+    let mut has_book = false;
+    let mut has_image = false;
+    let mut subdirs: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+
     for item in read_dir.flatten() {
         let path = item.path();
         if path.is_dir() {
-            walk(&path, entries);
-        } else if let Some(format) = detect_format(&path) {
-            let title = path
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("未命名")
-                .to_string();
-            let file_path = path.to_string_lossy().into_owned();
-            entries.push(BookEntry {
-                id: file_path.clone(),
-                title,
-                author: String::new(),
-                format: format.to_string(),
-                cover_path: None,
-                file_path,
-                progress: 0.0,
-                added_at: 0,
-            });
+            subdirs.push(path);
+        } else {
+            files.push(path);
+        }
+    }
+
+    for path in &files {
+        if detect_format(path).is_some() {
+            has_book = true;
+        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            if is_image_ext(&ext.to_lowercase()) {
+                has_image = true;
+            }
+        }
+    }
+
+    // 目录内还可能嵌套书或图片，递归判断一次。
+    for sub in &subdirs {
+        if dir_contains_book(sub) {
+            has_book = true;
+        } else if dir_contains_image(sub) {
+            has_image = true;
+        }
+    }
+
+    if has_book {
+        // 书所在目录继续深入，找全受支持文件。
+        for path in files {
+            if let Some(format) = detect_format(&path) {
+                entries.push(make_file_entry(&path, format));
+            }
+        }
+        for sub in subdirs {
+            walk(&sub, entries);
+        }
+    } else if has_image {
+        // 纯图片目录：整体作为一条散图文件夹，不再深入。
+        entries.push(make_folder_entry(dir));
+    }
+}
+
+fn dir_contains_book(dir: &Path) -> bool {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for item in read_dir.flatten() {
+        let path = item.path();
+        if path.is_dir() {
+            if dir_contains_book(&path) {
+                return true;
+            }
+        } else if detect_format(&path).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+fn dir_contains_image(dir: &Path) -> bool {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    for item in read_dir.flatten() {
+        let path = item.path();
+        if path.is_dir() {
+            if dir_contains_image(&path) {
+                return true;
+            }
+        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            if is_image_ext(&ext.to_lowercase()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn make_file_entry(path: &Path, format: &str) -> BookEntry {
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("未命名")
+        .to_string();
+    let file_path = path.to_string_lossy().into_owned();
+    BookEntry {
+        id: file_path.clone(),
+        title,
+        author: String::new(),
+        format: format.to_string(),
+        cover_path: None,
+        file_path,
+        progress: 0.0,
+        added_at: 0,
+    }
+}
+
+fn make_folder_entry(dir: &Path) -> BookEntry {
+    let title = dir
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("未命名文件夹")
+        .to_string();
+    let file_path = dir.to_string_lossy().into_owned();
+    BookEntry {
+        id: file_path.clone(),
+        title,
+        author: String::new(),
+        format: "folder".to_string(),
+        cover_path: None,
+        file_path,
+        progress: 0.0,
+        added_at: 0,
+    }
+}
+
+/// 递归收集目录内全部图片文件，按文件名做自然排序后返回路径列表。
+/// 散图文件夹整体作为一条书库条目，正文渲染时通过本命令取图。
+pub fn list_directory_images(dir: &Path) -> Vec<String> {
+    let mut images: Vec<PathBuf> = Vec::new();
+    collect_images(dir, &mut images);
+    images.sort_by(|a, b| natural_cmp(a.file_name(), b.file_name()));
+    images
+        .into_iter()
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn collect_images(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for item in read_dir.flatten() {
+        let path = item.path();
+        if path.is_dir() {
+            collect_images(&path, out);
+        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
+            if is_image_ext(&ext.to_lowercase()) {
+                out.push(path);
+            }
+        }
+    }
+}
+
+/// 文件名自然排序：数字段按数值比较，避免 `1, 10, 2` 这类页序错乱。
+fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> std::cmp::Ordering {
+    let a = a.and_then(|s| s.to_str()).unwrap_or("");
+    let b = b.and_then(|s| s.to_str()).unwrap_or("");
+    let mut ai = a.chars().peekable();
+    let mut bi = b.chars().peekable();
+    loop {
+        let ac = ai.peek();
+        let bc = bi.peek();
+        if ac.is_none() || bc.is_none() {
+            return a.len().cmp(&b.len());
+        }
+        if ac.unwrap().is_ascii_digit() && bc.unwrap().is_ascii_digit() {
+            let mut an = String::new();
+            let mut bn = String::new();
+            while let Some(c) = ai.peek() {
+                if !c.is_ascii_digit() { break; }
+                an.push(ai.next().unwrap());
+            }
+            while let Some(c) = bi.peek() {
+                if !c.is_ascii_digit() { break; }
+                bn.push(bi.next().unwrap());
+            }
+            let av: u128 = an.parse().unwrap_or(0);
+            let bv: u128 = bn.parse().unwrap_or(0);
+            let ord = av.cmp(&bv);
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+        } else {
+            let ord = ac.cmp(&bc);
+            if ord != std::cmp::Ordering::Equal {
+                return ord;
+            }
+            ai.next();
+            bi.next();
         }
     }
 }

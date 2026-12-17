@@ -19,6 +19,9 @@ vite.config.d.ts
 # Environment / secrets
 .env
 
+# 本地 Cargo 镜像配置（不随开源仓库分发，避免写死源）
+/.cargo/
+
 # Editor / OS
 .idea/
 .vscode/

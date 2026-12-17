@@ -1,16 +1,30 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { call, isTauri } from "../lib/tauri";
 import type { BookMeta } from "../types/book";
 
 interface ShelfPageProps {
-  onOpenBook: (id: string) => void;
+  onOpenBook: (book: BookMeta) => void;
 }
 
 export function ShelfPage({ onOpenBook }: ShelfPageProps) {
   const [books, setBooks] = useState<BookMeta[]>([]);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const refresh = async () => {
+    if (!isTauri()) return;
+    try {
+      const list = await call<BookMeta[]>("list_books");
+      setBooks(list);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  useEffect(() => {
+    void refresh();
+  }, []);
 
   const pickAndScan = async () => {
     if (!isTauri()) {
@@ -57,12 +71,14 @@ export function ShelfPage({ onOpenBook }: ShelfPageProps) {
               key={book.id}
               type="button"
               className="shelf-card"
-              onClick={() => onOpenBook(book.id)}
+              onClick={() => onOpenBook(book)}
             >
-              <div className="shelf-cover" />
+              <div className="shelf-cover">
+                {book.coverPath && <img src={book.coverPath} alt="" draggable={false} />}
+              </div>
               <div className="shelf-title">{book.title}</div>
               <div className="shelf-author">
-                {book.author || book.format}
+                {book.author || book.format.toUpperCase()}
               </div>
             </button>
           ))

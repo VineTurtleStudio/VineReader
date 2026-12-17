@@ -8,10 +8,23 @@
 
 ## 状态
 
-- **当前阶段**：P0 原型骨架（Tauri 壳 + React/Vite/TS 前端骨架已搭好并可编译起窗，阅读器内核与书库功能待接入）。
+- **当前阶段**：P0 可运行骨架。Tauri 2 壳 + React/Vite/TS 前端已可编译起窗；书库扫描入库、SQLite 持久化、三类阅读阶段（foliate 文字书 / PDF.js / 散图图集）、翻页与目录列图已打通。
 - **版本**：0.1.0
 - **目标平台**：Windows / macOS / Linux。
 - **分发口径**：开源分发（MIT）。
+
+### 已接入（P0）
+
+- 后端：目录递归扫描与格式识别、散图文件夹归集、SQLite 书库表（保留原进度）、文件字节读取、目录图片清单（自然排序）。
+- 前端：书架加载书库；按格式分流到 foliate 阶段（EPUB / MOBI / AZW3 / FB2 / CBZ）、PDF 阶段（PDF.js，按需动态加载）、图集阶段（散图目录逐页加载）；左右翻页与页码显示。
+- 包体：主包 gzip 约 59 KB；PDF.js 内核与 foliate 各书型模块按需分包，不随首屏加载。
+
+### 尚未接入（后续迭代）
+
+- 封面提取与缓存入库、在线元数据（Open Library / Google Books）校对。
+- 阅读进度回写、书签 / 高亮 / 笔记（默认本地、不回写原文件）。
+- 加密口令链路：PDF 打开密码、加密 CBZ / 压缩包口令解压、EPUB 标准字体去混淆。
+- CBR / CB7 / CBT / TXT 解析（当前进入对应阶段会给出暂不支持提示）。
 
 ## 环境要求
 
@@ -63,12 +76,15 @@ src/                       前端（React 18 + Vite + TypeScript）
   main.tsx                 应用入口
   App.tsx                  视图切换与全局布局
   pages/                   书架页 / 阅读器页
+  stages/                  阅读阶段：foliate 文字书 / PDF / 散图图集
   components/              通用组件（顶栏等）
-  lib/                     Tauri 调用封装
+  lib/                     Tauri 调用封装、阅读器内核封装
   types/                   共享类型定义
   styles/                  全局样式与主题变量（明暗双色）
 src-tauri/
   src/lib.rs               Tauri 入口、命令注册、状态管理
+  src/library.rs            目录扫描、格式识别、散图归集与列图
+  src/db.rs                SQLite 连接、迁移、书库读写
   src/main.rs              二进制入口
   capabilities/default.json 最小化权限声明
   tauri.conf.json          应用配置（产品名 / 标识 / 窗口 / 打包）

@@ -1,20 +1,37 @@
+import type { BookMeta } from "../types/book";
+import { FoliateStage } from "../stages/FoliateStage";
+import { FolderStage } from "../stages/FolderStage";
+import { PdfStage } from "../stages/PdfStage";
+
 interface ReaderPageProps {
-  bookId: string | null;
+  book: BookMeta | null;
   onBack: () => void;
 }
 
-export function ReaderPage({ bookId, onBack }: ReaderPageProps) {
+export function ReaderPage({ book, onBack }: ReaderPageProps) {
+  if (!book) {
+    return (
+      <main className="page reader-page">
+        <div className="stage-empty">未选择书籍</div>
+      </main>
+    );
+  }
+
   return (
     <main className="page reader-page">
       <div className="reader-toolbar">
         <button type="button" className="nav-btn" onClick={onBack}>
           ← 返回书架
         </button>
-        <span className="reader-title">{bookId ?? "未选择书籍"}</span>
+        <span className="reader-title">{book.title}</span>
       </div>
-      <div className="reader-stage">
-        阅读器占位：后续接入 foliate-js / PDF.js，落地文字书分页、漫画固定页与条漫渲染。
-      </div>
+      {book.format === "pdf" ? (
+        <PdfStage book={book} />
+      ) : book.format === "folder" ? (
+        <FolderStage book={book} />
+      ) : (
+        <FoliateStage book={book} />
+      )}
     </main>
   );
 }
