@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { BookMeta } from "../types/book";
 import type { OnlineMeta } from "../types/metadata";
 import { applyMetadata, lookupMetadata } from "../lib/metadata";
+import { isOnlineMetadataEnabled, setOnlineMetadataEnabled } from "../lib/settings";
 
 interface MetadataPanelProps {
   book: BookMeta;
@@ -19,8 +20,16 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [online, setOnline] = useState(isOnlineMetadataEnabled);
 
   useEffect(() => {
+    setOnlineMetadataEnabled(online);
+    if (!online) {
+      setMeta(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -38,7 +47,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [book.id]);
+  }, [book.id, online]);
 
   const apply = useCallback(async () => {
     if (!meta) return;
@@ -58,6 +67,17 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
       <div className="anno-panel-header">
         <span className="anno-panel-title">元数据校对 · {book.title}</span>
       </div>
+
+      <label className="meta-online">
+        <input
+          type="checkbox"
+          checked={online}
+          onChange={(e) => setOnline(e.target.checked)}
+        />
+        允许联网查询公开书目
+      </label>
+
+      {!online && <div className="stage-empty">已关闭联网校对，仅保留本地信息。</div>}
 
       {loading && <div className="stage-empty">正在查询公开书目…</div>}
 

@@ -531,6 +531,19 @@ a {
 }
 
 /* ---- 元数据校对候选 ---- */
+.meta-online {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.meta-online input {
+  accent-color: var(--accent);
+}
+
 .meta-candidate {
   display: flex;
   flex-direction: column;
