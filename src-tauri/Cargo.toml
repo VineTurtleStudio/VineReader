@@ -23,6 +23,8 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 ureq = { version = "3.6.0", features = ["rustls", "json"] }
 tar = "0.4.47"
+# CB7/7z 纯 Rust 解码：裁剪 bzip2/ppmd/zstd/lz4/brotli/deflate 等编解码，仅留 AES-256 口令与 LZMA/LZMA2。
+sevenz-rust2 = { version = "0.28.0", default-features = false, features = ["aes256", "util"] }
 
 [profile.release]
 codegen-units = 1

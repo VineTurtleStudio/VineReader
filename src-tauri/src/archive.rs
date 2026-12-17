@@ -9,6 +9,7 @@ use std::io::Read;
 use std::path::Path;
 
 use tar::Archive as TarArchive;
+use sevenz_rust2::{ArchiveReader, Error as SevenZError, Password};
 use zip::ZipArchive;
 
 use crate::library::{is_image_ext, natural_cmp};
@@ -58,7 +59,7 @@ pub fn list_archive_images(path: &Path, password: Option<&str>) -> Result<Vec<St
     match container_of(path) {
         Container::Zip => list_zip_images(path, password),
         Container::Tar => list_tar_images(path),
-        Container::SevenZ => Err("7z 容器解码待接入".to_string()),
+        Container::SevenZ => list_7z_images(path, password),
         Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
     }
 }
@@ -72,7 +73,7 @@ pub fn read_archive_entry(
     match container_of(path) {
         Container::Zip => read_zip_entry(path, name, password),
         Container::Tar => read_tar_entry(path, name),
-        Container::SevenZ => Err("7z 容器解码待接入".to_string()),
+        Container::SevenZ => read_7z_entry(path, name, password),
         Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
     }
 }
@@ -173,4 +174,48 @@ fn read_tar_entry(path: &Path, name: &str) -> Result<Vec<u8>, String> {
         }
     }
     Err("压缩包内未找到该条目".to_string())
+}
+
+// ---- 7z / CB7 ----
+
+/// 把 7z 解码错误映射为前端可识别的口令 / 不支持 / 条目缺失语义。
+fn map_7z_err(e: SevenZError) -> String {
+    match e {
+        SevenZError::PasswordRequired => ERR_NEEDS_PASSWORD.to_string(),
+        SevenZError::MaybeBadPassword(_) => ERR_WRONG_PASSWORD.to_string(),
+        SevenZError::FileNotFound => "压缩包内未找到该条目".to_string(),
+        SevenZError::UnsupportedCompressionMethod(m) => format!("7z 压缩法暂不支持：{m}"),
+        SevenZError::Unsupported(m) => format!("7z 格式暂不支持：{m}"),
+        other => other.to_string(),
+    }
+}
+
+fn sevenz_password(password: Option<&str>) -> Password {
+    password.map(Password::from).unwrap_or_else(Password::empty)
+}
+
+fn list_7z_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, String> {
+    let reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+    let mut names: Vec<String> = reader
+        .archive()
+        .files
+        .iter()
+        .filter(|e| !e.is_directory)
+        .map(|e| e.name.clone())
+        .filter(|n| is_image_ext(&ext_of_name(n)))
+        .collect();
+
+    names.sort_by(|a, b| {
+        natural_cmp(Path::new(a).file_name(), Path::new(b).file_name())
+    });
+    Ok(names)
+}
+
+fn read_7z_entry(
+    path: &Path,
+    name: &str,
+    password: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let mut reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+    reader.read_file(name).map_err(map_7z_err)
 }

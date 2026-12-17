@@ -22,13 +22,13 @@
 - 批注：SQLite 批注表（书签 / 高亮 / 笔记，锚点 JSON）；批注抽屉可加书签、查看位置与摘录、就地记笔记、删除；默认只存本地，不回写源文件。高亮选择链路预留。
 - 加密：PDF 打开密码（PDF.js 口令传入，错误重试）；加密 CBZ / ZIP 凭口令在后端按需解压、内存交付不落地；EPUB 标准字体去混淆由 foliate 内核覆盖。商业 / 私有 DRM 不破解，LCP 远期可选。
 - 元数据校对：后端按需查询 Open Library（优先）与 Google Books（兜底），候选交用户确认后回填标题 / 作者；在线封面下载存入本地缓存，不静默覆盖本地记录；不接入豆瓣与商业书目。
-- 包体：后端 release 二进制约 7.3 MB（strip + opt-level z + LTO）；前端主包 gzip 约 62 KB，PDF.js 内核与 foliate 各书型模块按需分包，不随首屏加载。
+- 包体：后端 release 二进制约 7.5 MB（strip + opt-level z + LTO，含 7z 解码）；前端主包 gzip 约 62 KB，PDF.js 内核与 foliate 各书型模块按需分包，不随首屏加载。
 - 安全：文件 / 目录 / 压缩包命令仅放行书库已登记条目，拒绝目录穿越与未登记路径；解密正文经后端内存交付、不落地。
 
 ### 尚未接入（后续迭代）
 
-- CB7（7z）解码：sevenz-rust2 待裁剪特性并实测包体后接入；CBR（RAR）受受限许可约束，一期不接入。
-- CBT（TAR）已接入后端按需解压读取；ZIP/CBZ 支持口令与 AES。
+- CBR（RAR）：受受限 unRAR 许可约束，一期不接入。
+- 压缩包已接入：ZIP/CBZ（口令 + AES）、TAR/CBT、7z/CB7（sevenz-rust2，裁剪特性，LZMA/LZMA2 + AES-256；其余压缩法待补）。
 
 ### 后续迭代（P1）
 

@@ -25,12 +25,12 @@
 | PDF.js | PDF | Apache-2.0 | Mozilla 出品；复杂编码与损坏文件兼容性接受相应折中 |
 | Rust `zip` crate | 压缩包读写，支持 AES / ZipCrypto | MIT | 用于加密 CBZ / 压缩包口令解压 |
 | Rust `tar` crate | TAR / CBT 归档条目读取（纯 Rust） | MIT / Apache-2.0 | 一期无口令；条目按需内存交付 |
+| sevenz-rust2 | CB7 / 7z 容器纯 Rust 解码（LZMA/LZMA2 / AES-256） | Apache-2.0 | 已裁剪多余编解码特性，release 包体增量约 0.2MB；min Rust 1.93 |
 
 ## 预留（二期或按需接入，接入前核对许可证）
 
 | 组件 | 用途 | 许可证 | 注意事项 |
 |---|---|---|---|
-| sevenz-rust2 | CB7 / 7z 容器纯 Rust 解码（LZMA2 / AES-256） | Apache-2.0 | 默认特性拉入多套编解码，接入时裁剪特性并实测包体；min Rust 1.93 |
 | unrar | CBR / RAR 容器 | 受限 unRAR 许可 | 分发需遵守许可条款，不随应用内置破解能力 |
 
 ## 明确不采用
