@@ -28,13 +28,24 @@ export function TxtStage({ book, onProgress }: TxtStageProps) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(BATCH);
-  const [fontSize] = useState(getReadFontSize);
-  const [lineHeight] = useState(getReadLineHeight);
+  const [fontSize, setFontSize] = useState(getReadFontSize);
+  const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const restoredRef = useRef(false);
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+
+  // 设置页修改字号 / 行距后，重读本地偏好实时重排，无需重新进入文本。
+  useEffect(() => {
+    const onPreferenceChanged = () => {
+      setFontSize(getReadFontSize());
+      setLineHeight(getReadLineHeight());
+    };
+    window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
+    return () =>
+      window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;

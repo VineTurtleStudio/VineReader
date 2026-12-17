@@ -104,6 +104,17 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   resolvedRef.current = resolved;
   const searchingRef = useRef(false);
 
+  // 设置页修改字号 / 行距后，重读本地偏好并触发下方重排 effect，无需重新进入书籍。
+  useEffect(() => {
+    const onPreferenceChanged = () => {
+      setFontSize(getReadFontSize());
+      setLineHeight(getReadLineHeight());
+    };
+    window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
+    return () =>
+      window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     let relocateHandler: ((e: Event) => void) | null = null;

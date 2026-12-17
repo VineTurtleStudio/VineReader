@@ -40,17 +40,22 @@ interface ShelfCardProps {
 function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
   const [coverError, setCoverError] = useState(false);
   const src = !coverError ? coverSrc(book.coverPath) : null;
+  const open = () => {
+    // 源文件已失效时不再进入阅读器，避免阶段读取报错；条目可手动移除。
+    if (book.missing) return;
+    onOpen(book);
+  };
   return (
     <div
       className={`shelf-card${book.missing ? " is-missing" : ""}`}
       role="button"
       tabIndex={0}
       aria-label={book.missing ? `《${book.title}》文件已失效` : `打开《${book.title}》`}
-      onClick={() => onOpen(book)}
+      onClick={open}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onOpen(book);
+          open();
         }
       }}
     >

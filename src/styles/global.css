@@ -372,6 +372,7 @@ a {
 
 .shelf-card.is-missing {
   opacity: 0.62;
+  cursor: not-allowed;
 }
 
 .shelf-card.is-missing .shelf-author {

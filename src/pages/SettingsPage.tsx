@@ -34,11 +34,13 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
   const pickFont = (px: number) => {
     setFontSize(px);
     setReadFontSize(px);
+    notifyPreferenceChanged();
   };
 
   const pickLine = (value: number) => {
     setLineHeight(value);
     setReadLineHeight(value);
+    notifyPreferenceChanged();
   };
 
   const toggleOnline = () => {
@@ -46,6 +48,11 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
     setOnline(next);
     setOnlineMetadataEnabled(next);
   };
+
+  /** 通知已打开的阅读阶段重读字号 / 行距偏好并实时重排。 */
+  function notifyPreferenceChanged() {
+    window.dispatchEvent(new Event("vinereader:preference-changed"));
+  }
 
   return (
     <div className="settings-page">
@@ -103,7 +110,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             ))}
           </div>
         </div>
-        <p className="settings-hint">排版偏好作用于文字书与纯文本；正在阅读的书籍重新进入后生效。</p>
+        <p className="settings-hint">排版偏好作用于文字书与纯文本，修改后已打开的书籍实时重排。</p>
       </section>
 
       <section className="settings-group">
