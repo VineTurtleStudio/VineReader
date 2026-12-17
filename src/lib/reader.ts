@@ -1,14 +1,24 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { call } from "./tauri";
 
+/** 目录条目（toc 项可能嵌套子项；字段容错读取）。 */
+export interface TocItem {
+  href: string;
+  label: string;
+  items?: TocItem[];
+}
+
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
 export type FoliateViewHandle = HTMLElement & {
   open(file: File | Blob | string): Promise<void>;
   goLeft(): void;
   goRight(): void;
+  /** 跳转到目录项 href 或章节索引。 */
+  goTo(target: string | number): Promise<unknown>;
   book: {
     metadata?: FolitateMetadata;
     getCover?: () => Promise<Blob | null>;
+    toc?: TocItem[];
   };
 };
 
@@ -102,4 +112,21 @@ export function extFromBlob(blob: Blob): string {
     default:
       return "png";
   }
+}
+
+/** 递归拍平目录树，仅保留带合法 href 与标题的条目；保留层级深度用于缩进展示。 */
+export function flattenToc(toc: TocItem[] | undefined): TocItem[] {
+  const out: TocItem[] = [];
+  const walk = (items: TocItem[], depth: number) => {
+    for (const it of items ?? []) {
+      const href = typeof it?.href === "string" ? it.href : "";
+      const label = typeof it?.label === "string" ? it.label : "";
+      if (href && label) {
+        out.push({ href, label: depth > 0 ? `　${label}` : label, items: it.items });
+      }
+      if (Array.isArray(it?.items)) walk(it.items, depth + 1);
+    }
+  };
+  walk(toc ?? [], 0);
+  return out;
 }

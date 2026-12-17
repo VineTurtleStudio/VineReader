@@ -4,11 +4,13 @@ import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import {
   extFromBlob,
+  flattenToc,
   mountFoliateView,
   metadataCreator,
   metadataTitle,
   readBookFile,
   type FoliateViewHandle,
+  type TocItem,
 } from "../lib/reader";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
@@ -27,6 +29,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ title: string; author: string } | null>(null);
+  const [toc, setToc] = useState<TocItem[]>([]);
+  const [tocHref, setTocHref] = useState("");
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -75,6 +79,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
         if (cancelled) return;
         const m = view.book?.metadata;
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
+        setToc(flattenToc(view.book?.toc));
+        setTocHref("");
         const cover = await view.book?.getCover?.();
         if (cover && cover.size > 0) void saveCover(book.id, cover);
       } catch (e) {
@@ -116,6 +122,25 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
               {meta?.title || book.title}
               {meta?.author ? ` · ${meta.author}` : book.author ? ` · ${book.author}` : ""}
             </span>
+            {toc.length > 0 && (
+              <select
+                className="shelf-select"
+                value={tocHref}
+                aria-label="章节目录"
+                onChange={(e) => {
+                  const href = e.target.value;
+                  setTocHref(href);
+                  void viewRef.current?.goTo(href);
+                }}
+              >
+                <option value="">目录</option>
+                {toc.map((it, i) => (
+                  <option key={i} value={it.href}>
+                    {it.label}
+                  </option>
+                ))}
+              </select>
+            )}
             <button
               type="button"
               className="nav-btn"
