@@ -5,13 +5,18 @@ import { call } from "../lib/tauri";
 import {
   extFromBlob,
   flattenToc,
-  mountFoliateView,
+  FOLIATE_SEARCH_PREFIX,
   metadataCreator,
   metadataTitle,
+  mountFoliateView,
   readBookFile,
+  readFoliateSelection,
+  type FoliateSelection,
   type FoliateViewHandle,
   type TocItem,
 } from "../lib/reader";
+import { listAnnotations, upsertAnnotation } from "../lib/annotations";
+import type { AnnotationAnchor } from "../types/annotation";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
@@ -31,6 +36,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
   const [meta, setMeta] = useState<{ title: string; author: string } | null>(null);
   const [toc, setToc] = useState<TocItem[]>([]);
   const [tocHref, setTocHref] = useState("");
+  const [fraction, setFraction] = useState(0);
+  const [selection, setSelection] = useState<FoliateSelection | null>(null);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -39,6 +46,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
   useEffect(() => {
     let cancelled = false;
     let relocateHandler: ((e: Event) => void) | null = null;
+    let loadHandler: ((e: Event) => void) | null = null;
+    const docHandlers: Array<{ doc: Document; handler: () => void }> = [];
     const container = containerRef.current;
     if (!container) return;
 
@@ -59,6 +68,30 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
       }
     };
 
+    // 回显已保存的高亮批注；锚点失效的条目跳过，不阻断阅读。
+    const restoreHighlights = async (view: FoliateViewHandle) => {
+      try {
+        const list = await listAnnotations(book.id);
+        for (const item of list) {
+          if (item.kind !== "highlight") continue;
+          let anchor: AnnotationAnchor = {};
+          try {
+            anchor = JSON.parse(item.anchor) as AnnotationAnchor;
+          } catch {
+            continue;
+          }
+          if (typeof anchor.loc !== "string" || !anchor.loc) continue;
+          try {
+            await view.addAnnotation({ value: FOLIATE_SEARCH_PREFIX + anchor.loc });
+          } catch {
+            // 锚点随版本失效，忽略。
+          }
+        }
+      } catch {
+        // 批注读取失败不阻断阅读。
+      }
+    };
+
     (async () => {
       try {
         const file = await readBookFile(book.filePath);
@@ -68,15 +101,29 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
 
         relocateHandler = (e: Event) => {
           const detail = (e as CustomEvent<{ fraction?: number }>).detail;
-          const fraction = detail?.fraction;
-          if (typeof fraction === "number" && Number.isFinite(fraction)) {
-            onProgressRef.current?.(book.id, fraction);
+          const frac = detail?.fraction;
+          if (typeof frac === "number" && Number.isFinite(frac)) {
+            setFraction(frac);
+            onProgressRef.current?.(book.id, frac);
           }
         };
         view.addEventListener("relocate", relocateHandler);
 
+        // 章节文档内 mouseup 读取当前选区，浮动条据此保存高亮。
+        loadHandler = (e: Event) => {
+          const detail = (e as CustomEvent<{ doc: Document }>).detail;
+          const doc = detail?.doc;
+          if (!doc) return;
+          const handler = () => setSelection(readFoliateSelection(view));
+          doc.addEventListener("mouseup", handler);
+          docHandlers.push({ doc, handler });
+        };
+        view.addEventListener("load", loadHandler);
+
         await view.open(file);
         if (cancelled) return;
+        void restoreHighlights(view);
+
         const m = view.book?.metadata;
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
         setToc(flattenToc(view.book?.toc));
@@ -91,10 +138,31 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
     return () => {
       cancelled = true;
       if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
+      if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
+      for (const { doc, handler } of docHandlers) doc.removeEventListener("mouseup", handler);
       container.replaceChildren();
       viewRef.current = null;
     };
   }, [book.filePath, book.id]);
+
+  const saveHighlight = async () => {
+    const sel = selection;
+    const view = viewRef.current;
+    if (!sel || !view) return;
+    try {
+      await upsertAnnotation({
+        bookId: book.id,
+        kind: "highlight",
+        anchor: JSON.stringify({ loc: sel.cfi, fraction }),
+        excerpt: sel.excerpt,
+        note: "",
+      });
+      await view.addAnnotation({ value: FOLIATE_SEARCH_PREFIX + sel.cfi });
+      setSelection(null);
+    } catch {
+      // 保存失败不阻断阅读，可重新选区。
+    }
+  };
 
   const unsupported = !FOLIATE_FORMATS.has(book.format);
 
@@ -109,6 +177,19 @@ export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStagePro
       )}
       {!error && (
         <>
+          {selection && (
+            <div className="selection-bar">
+              <span className="selection-excerpt" title={selection.excerpt}>
+                {selection.excerpt}
+              </span>
+              <button type="button" className="nav-btn primary" onClick={saveHighlight}>
+                加高亮
+              </button>
+              <button type="button" className="nav-btn" onClick={() => setSelection(null)}>
+                取消
+              </button>
+            </div>
+          )}
           <div className="stage-canvas" ref={containerRef} />
           <div className="stage-nav">
             <button

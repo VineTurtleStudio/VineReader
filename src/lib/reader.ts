@@ -8,6 +8,15 @@ export interface TocItem {
   items?: TocItem[];
 }
 
+/** foliate 内部搜索/高亮锚点前缀，与 foliate-js/view.js 保持一致。 */
+export const FOLIATE_SEARCH_PREFIX = "foliate-search:";
+
+/** 渲染内容（章节）信息。 */
+export interface FoliateContent {
+  index: number;
+  doc: Document;
+}
+
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
 export type FoliateViewHandle = HTMLElement & {
   open(file: File | Blob | string): Promise<void>;
@@ -15,12 +24,44 @@ export type FoliateViewHandle = HTMLElement & {
   goRight(): void;
   /** 跳转到目录项 href 或章节索引。 */
   goTo(target: string | number): Promise<unknown>;
+  /** 读取当前已渲染的章节内容。 */
+  renderer: { getContents(): FoliateContent[] };
+  /** 按 CFI 锚点绘制/移除高亮；value 带 FOLIATE_SEARCH_PREFIX 走搜索 CFI。 */
+  addAnnotation(annotation: { value: string }, remove?: boolean): Promise<unknown>;
+  /** 由章节索引与 DOM Range 生成 EPUB CFI。 */
+  getCFI(index: number, range: Range): string;
   book: {
     metadata?: FolitateMetadata;
     getCover?: () => Promise<Blob | null>;
     toc?: TocItem[];
   };
 };
+
+/** 文档内当前有效选区；无选区返回 null。 */
+export interface FoliateSelection {
+  index: number;
+  range: Range;
+  excerpt: string;
+  cfi: string;
+}
+
+/**
+ * 读取当前文档内的非空选区，生成 CFI 与摘录；选区已折叠或不存在时返回 null。
+ * 仅在 foliate 文字书阶段调用。
+ */
+export function readFoliateSelection(view: FoliateViewHandle): FoliateSelection | null {
+  const contents = view.renderer?.getContents?.() ?? [];
+  for (const content of contents) {
+    const sel = content.doc.defaultView?.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) continue;
+    const range = sel.getRangeAt(0);
+    const excerpt = range.toString().trim();
+    if (!excerpt) continue;
+    const cfi = view.getCFI(content.index, range);
+    return { index: content.index, range, excerpt, cfi };
+  }
+  return null;
+}
 
 /** 书籍元数据；字段可能为字符串或结构化对象，读取时需容错。 */
 export interface FolitateMetadata {
