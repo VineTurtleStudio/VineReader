@@ -12,6 +12,9 @@ interface ArchiveStageProps {
 
 const NEEDS_PASSWORD = "NEEDS_PASSWORD";
 const WRONG_PASSWORD = "WRONG_PASSWORD";
+const UNSUPPORTED = "UNSUPPORTED_CONTAINER";
+
+const UNSUPPORTED_MESSAGE = "该压缩包格式暂不支持（RAR 受受限许可约束，一期未接入）";
 
 function mimeByPath(path: string): string {
   const ext = path.split(".").pop()?.toLowerCase();
@@ -72,6 +75,8 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
           setNeedsPassword(true);
         } else if (msg === WRONG_PASSWORD) {
           setPasswordError(true);
+        } else if (msg === UNSUPPORTED) {
+          setError(UNSUPPORTED_MESSAGE);
         } else {
           setError(msg);
         }
@@ -130,6 +135,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
       if (cancelled) return;
       const msg = e instanceof Error ? e.message : String(e);
       if (msg === WRONG_PASSWORD) setPasswordError(true);
+      else if (msg === UNSUPPORTED) setError(UNSUPPORTED_MESSAGE);
       else setError(msg);
     });
 

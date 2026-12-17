@@ -22,6 +22,7 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 # ZIP/CBZ 口令解压：deflate（miniz_oxide，纯 Rust）+ AES；传统 ZipCrypto 随包支持。
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 ureq = { version = "3.6.0", features = ["rustls", "json"] }
+tar = "0.4.47"
 
 [profile.release]
 codegen-units = 1

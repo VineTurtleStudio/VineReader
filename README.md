@@ -27,7 +27,8 @@
 
 ### 尚未接入（后续迭代）
 
-- CBR（RAR）/ CB7（7z）/ CBT（TAR）漫画包解码；当前仅 ZIP/CBZ 走后端解压。
+- CB7（7z）解码：sevenz-rust2 待裁剪特性并实测包体后接入；CBR（RAR）受受限许可约束，一期不接入。
+- CBT（TAR）已接入后端按需解压读取；ZIP/CBZ 支持口令与 AES。
 - PDF 中文 cmaps / standard_fonts 已随包同步，后续按真实样例补全缺字场景。
 
 ## 环境要求

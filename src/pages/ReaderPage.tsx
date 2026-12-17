@@ -78,7 +78,10 @@ export function ReaderPage({
             <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           ) : book.format === "folder" ? (
             <FolderStage book={book} onProgress={handleProgress} />
-          ) : book.format === "cbz" ? (
+          ) : book.format === "cbz" ||
+            book.format === "cbt" ||
+            book.format === "cb7" ||
+            book.format === "cbr" ? (
             <ArchiveStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           ) : book.format === "txt" ? (
             <TxtStage book={book} onProgress={handleProgress} />
