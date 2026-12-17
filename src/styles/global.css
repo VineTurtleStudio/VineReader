@@ -417,8 +417,13 @@ a {
   margin: auto;
 }
 
+.stage-canvas--pdf {
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
 .stage-canvas--pdf canvas {
-  max-width: 100%;
+  margin: auto;
   height: auto;
   box-shadow: var(--shadow);
 }

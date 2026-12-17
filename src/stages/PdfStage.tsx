@@ -17,6 +17,11 @@ interface PdfStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
+/** PDF 缩放系数上下限与步长。 */
+const PDF_ZOOM_MIN = 0.6;
+const PDF_ZOOM_MAX = 2.5;
+const PDF_ZOOM_STEP = 0.25;
+
 /** 判断 PDF.js 错误是否由口令缺失 / 错误引起。 */
 function isPasswordError(e: unknown): boolean {
   const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
@@ -41,6 +46,11 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
   const [password, setPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
+  const [zoom, setZoom] = useState(1);
+
+  const zoomIn = () => setZoom((z) => Math.min(PDF_ZOOM_MAX, Math.round((z + PDF_ZOOM_STEP) * 100) / 100));
+  const zoomOut = () => setZoom((z) => Math.max(PDF_ZOOM_MIN, Math.round((z - PDF_ZOOM_STEP) * 100) / 100));
+  const resetZoom = () => setZoom(1);
 
   // 按需加载 PDF.js 与文档；口令变化时重新尝试解锁。
   useEffect(() => {
@@ -116,7 +126,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
         if (cancelled) return;
       }
       const page = await doc.getPage(index + 1);
-      const viewport = page.getViewport({ scale: 1.2 });
+      const viewport = page.getViewport({ scale: 1.2 * zoom });
       canvas.width = Math.floor(viewport.width);
       canvas.height = Math.floor(viewport.height);
       const task = page.render({ canvas, viewport });
@@ -148,7 +158,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
     return () => {
       cancelled = true;
     };
-  }, [numPages, index, book.id]);
+  }, [numPages, index, book.id, zoom]);
 
   // 页码变化时回写阅读进度（当前页 / 总页数）
   useEffect(() => {
@@ -216,6 +226,20 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
             <span className="stage-meta">
               {book.title} · {index + 1} / {numPages}
             </span>
+            <div className="font-size-group" aria-label="PDF 缩放">
+              <button type="button" className="nav-btn" aria-label="缩小" onClick={zoomOut}>
+                －
+              </button>
+              <span className="font-size-value" title="缩放比例">
+                {Math.round(zoom * 100)}%
+              </span>
+              <button type="button" className="nav-btn" aria-label="放大" onClick={zoomIn}>
+                ＋
+              </button>
+              <button type="button" className="nav-btn" aria-label="复位缩放" onClick={resetZoom}>
+                适应
+              </button>
+            </div>
             <button
               type="button"
               className="nav-btn"
