@@ -19,6 +19,8 @@ tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rusqlite = { version = "0.31", features = ["bundled"] }
+# ZIP/CBZ 口令解压：deflate（miniz_oxide，纯 Rust）+ AES；传统 ZipCrypto 随包支持。
+zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 
 [profile.release]
 codegen-units = 1

@@ -3,6 +3,7 @@ import type { BookMeta } from "../types/book";
 import { FoliateStage } from "../stages/FoliateStage";
 import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
+import { ArchiveStage } from "../stages/ArchiveStage";
 import { AnnotationPanel } from "../components/AnnotationPanel";
 
 interface ReaderPageProps {
@@ -54,6 +55,8 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
             <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           ) : book.format === "folder" ? (
             <FolderStage book={book} onProgress={handleProgress} />
+          ) : book.format === "cbz" ? (
+            <ArchiveStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           ) : (
             <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
           )}

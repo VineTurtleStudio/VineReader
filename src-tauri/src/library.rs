@@ -40,7 +40,7 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn is_image_ext(ext: &str) -> bool {
+pub fn is_image_ext(ext: &str) -> bool {
     IMAGE_EXTS.contains(&ext)
 }
 
@@ -219,7 +219,7 @@ fn collect_images(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// 文件名自然排序：数字段按数值比较，避免 `1, 10, 2` 这类页序错乱。
-fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> std::cmp::Ordering {
+pub fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> std::cmp::Ordering {
     let a = a.and_then(|s| s.to_str()).unwrap_or("");
     let b = b.and_then(|s| s.to_str()).unwrap_or("");
     let mut ai = a.chars().peekable();

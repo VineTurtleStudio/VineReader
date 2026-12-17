@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState } from "react";
+import type { BookMeta } from "../types/book";
+import { call } from "../lib/tauri";
+
+interface ArchiveStageProps {
+  book: BookMeta;
+  /** 首页封面提取并缓存成功后回调，便于回书架刷新封面。 */
+  onCoverSaved?: (bookId: string, coverPath: string) => void;
+  /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
+  onProgress?: (bookId: string, progress: number) => void;
+}
+
+const NEEDS_PASSWORD = "NEEDS_PASSWORD";
+const WRONG_PASSWORD = "WRONG_PASSWORD";
+
+function mimeByPath(path: string): string {
+  const ext = path.split(".").pop()?.toLowerCase();
+  switch (ext) {
+    case "png":
+      return "image/png";
+    case "gif":
+      return "image/gif";
+    case "webp":
+      return "image/webp";
+    case "bmp":
+      return "image/bmp";
+    case "avif":
+      return "image/avif";
+    default:
+      return "image/jpeg";
+  }
+}
+
+function extOf(path: string): string {
+  return path.split(".").pop()?.toLowerCase() || "jpg";
+}
+
+export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStageProps) {
+  const [images, setImages] = useState<string[]>([]);
+  const [index, setIndex] = useState(0);
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState(false);
+  const [password, setPassword] = useState<string | null>(null);
+  const [passwordInput, setPasswordInput] = useState("");
+
+  const urlCache = useRef(new Map<string, string>());
+  const bytesCache = useRef(new Map<string, Uint8Array>());
+  const coverSavedRef = useRef(false);
+  const onCoverRef = useRef(onCoverSaved);
+  onCoverRef.current = onCoverSaved;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
+
+  // 读取压缩包图片清单；口令变化时重新尝试解锁。
+  useEffect(() => {
+    let cancelled = false;
+    setError(null);
+    setPasswordError(false);
+
+    call<string[]>("list_archive_images", { path: book.filePath, password })
+      .then((list) => {
+        if (cancelled) return;
+        setImages(list);
+        setNeedsPassword(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        if (msg === NEEDS_PASSWORD) {
+          setNeedsPassword(true);
+        } else if (msg === WRONG_PASSWORD) {
+          setPasswordError(true);
+        } else {
+          setError(msg);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book.filePath, password]);
+
+  // 按需加载当前条目并缓存 blob URL；首张落为封面缓存。
+  useEffect(() => {
+    if (images.length === 0) return;
+    let cancelled = false;
+    const name = images[index];
+
+    const cached = urlCache.current.get(name);
+    if (cached) {
+      setBlobUrl(cached);
+      return;
+    }
+
+    (async () => {
+      let bytes = bytesCache.current.get(name);
+      if (!bytes) {
+        const raw = await call<number[]>("read_archive_entry", {
+          path: book.filePath,
+          name,
+          password,
+        });
+        if (cancelled) return;
+        bytes = Uint8Array.from(raw);
+        bytesCache.current.set(name, bytes);
+      }
+
+      const blob = new Blob([bytes], { type: mimeByPath(name) });
+      const url = URL.createObjectURL(blob);
+      urlCache.current.set(name, url);
+      setBlobUrl(url);
+
+      // 首张条目作为封面落盘缓存（不回写源压缩包）。
+      if (index === 0 && !coverSavedRef.current) {
+        coverSavedRef.current = true;
+        try {
+          const path = await call<string>("save_cover", {
+            bookId: book.id,
+            bytes: Array.from(bytes),
+            ext: extOf(name),
+          });
+          onCoverRef.current?.(book.id, path);
+        } catch {
+          // 封面提取失败不阻断阅读。
+        }
+      }
+    })().catch((e) => {
+      if (cancelled) return;
+      const msg = e instanceof Error ? e.message : String(e);
+      if (msg === WRONG_PASSWORD) setPasswordError(true);
+      else setError(msg);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [images, index, book.id, book.filePath, password]);
+
+  // 离开阶段时释放全部 blob URL。
+  useEffect(() => {
+    const cache = urlCache.current;
+    return () => {
+      cache.forEach((url) => URL.revokeObjectURL(url));
+      cache.clear();
+    };
+  }, []);
+
+  // 页码变化时回写阅读进度（当前页 / 总页数）。
+  useEffect(() => {
+    if (images.length === 0) return;
+    onProgressRef.current?.(book.id, (index + 1) / images.length);
+  }, [images.length, index, book.id]);
+
+  const prev = () => setIndex((i) => Math.max(0, i - 1));
+  const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+
+  const submitPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordInput) return;
+    setPassword(passwordInput);
+  };
+
+  return (
+    <div className="stage-wrap">
+      {error && (
+        <div className="stage-error" role="alert">
+          打开压缩包失败：{error}
+        </div>
+      )}
+
+      {needsPassword && !error && (
+        <form className="password-box" onSubmit={submitPassword}>
+          <div className="password-title">该压缩包已加密，请输入打开口令</div>
+          {passwordError && <div className="stage-error">口令不正确，请重试</div>}
+          <div className="password-row">
+            <input
+              type="password"
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder="打开口令"
+              autoFocus
+            />
+            <button type="submit" className="nav-btn primary">
+              解锁
+            </button>
+          </div>
+        </form>
+      )}
+
+      {!needsPassword && !error && images.length === 0 && (
+        <div className="stage-empty">压缩包内未识别到图片</div>
+      )}
+
+      {!needsPassword && !error && images.length > 0 && (
+        <>
+          <div className="stage-canvas stage-canvas--comic">
+            {blobUrl && <img src={blobUrl} alt={`第 ${index + 1} 页`} draggable={false} />}
+          </div>
+          <div className="stage-nav">
+            <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
+              ← 上一页
+            </button>
+            <span className="stage-meta">
+              {book.title} · {index + 1} / {images.length}
+            </span>
+            <button
+              type="button"
+              className="nav-btn"
+              onClick={next}
+              disabled={index === images.length - 1}
+            >
+              下一页 →
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

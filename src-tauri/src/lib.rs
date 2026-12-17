@@ -1,3 +1,4 @@
+mod archive;
 mod db;
 mod library;
 
@@ -128,6 +129,24 @@ fn delete_annotation(
     state.delete_annotation(&id)
 }
 
+/// 列出压缩包内按自然排序的图片条目；加密包无口令时返回 NEEDS_PASSWORD。
+#[tauri::command]
+fn list_archive_images(path: String, password: Option<String>) -> Result<Vec<String>, String> {
+    let p = library::normalize_path(&path);
+    archive::list_archive_images(&p, password.as_deref())
+}
+
+/// 读取压缩包内指定条目字节；加密条目凭口令解密。
+#[tauri::command]
+fn read_archive_entry(
+    path: String,
+    name: String,
+    password: Option<String>,
+) -> Result<Vec<u8>, String> {
+    let p = library::normalize_path(&path);
+    archive::read_archive_entry(&p, &name, password.as_deref())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -152,7 +171,9 @@ pub fn run() {
             update_progress,
             list_annotations,
             upsert_annotation,
-            delete_annotation
+            delete_annotation,
+            list_archive_images,
+            read_archive_entry
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -14,20 +14,31 @@ interface PdfStageProps {
   onProgress?: (bookId: string, progress: number) => void;
 }
 
+/** 判断 PDF.js 错误是否由口令缺失 / 错误引起。 */
+function isPasswordError(e: unknown): boolean {
+  const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
+  return msg.includes("password") || msg.includes("encrypted") || msg.includes("wrong");
+}
+
 export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
+  const bytesRef = useRef<Uint8Array | null>(null);
   const coverSavedRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
   onProgressRef.current = onProgress;
+
   const [numPages, setNumPages] = useState(0);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [password, setPassword] = useState("");
+  const [needsPassword, setNeedsPassword] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
 
-  // 按需加载 PDF.js 与文档
+  // 按需加载 PDF.js 与文档；口令变化时重新尝试解锁。
   useEffect(() => {
     let cancelled = false;
     setError(null);
@@ -40,21 +51,45 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
       pdfjsLib = await import("pdfjs-dist");
       pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
       if (cancelled) return;
-      const bytes = await call<number[]>("read_file_bytes", { path: book.filePath });
+
+      if (!bytesRef.current) {
+        const bytes = await call<number[]>("read_file_bytes", { path: book.filePath });
+        if (cancelled) return;
+        bytesRef.current = Uint8Array.from(bytes);
+      }
+
+      const doc = await pdfjsLib.getDocument({
+        data: bytesRef.current,
+        password: password || undefined,
+      }).promise;
       if (cancelled) return;
-      const doc = await pdfjsLib.getDocument({ data: Uint8Array.from(bytes) }).promise;
-      if (cancelled) return;
+
+      // 部分构建会在成功对象上标注仍需口令。
+      const stillNeeds = (doc as unknown as { needsPassword?: boolean }).needsPassword;
+      if (stillNeeds) {
+        setNeedsPassword(true);
+        setLoading(false);
+        return;
+      }
+
       docRef.current = doc;
       setNumPages(doc.numPages);
+      setNeedsPassword(false);
       setLoading(false);
     })().catch((e) => {
-      if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+      if (cancelled) return;
+      if (isPasswordError(e)) {
+        setNeedsPassword(true);
+        setError(null);
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
+      }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [book.filePath]);
+  }, [book.filePath, password]);
 
   // 渲染当前页；首页渲染成功后截取为封面缓存
   useEffect(() => {
@@ -99,6 +134,12 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(numPages - 1, i + 1));
 
+  const submitPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordInput) return;
+    setPassword(passwordInput);
+  };
+
   return (
     <div className="stage-wrap">
       {error && (
@@ -106,8 +147,30 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
           打开 PDF 失败：{error}
         </div>
       )}
-      {loading && !error && <div className="stage-empty">正在解析 PDF…</div>}
-      {!loading && !error && (
+
+      {needsPassword && !error && (
+        <form className="password-box" onSubmit={submitPassword}>
+          <div className="password-title">该 PDF 已加密，请输入打开口令</div>
+          <div className="password-row">
+            <input
+              type="password"
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder="打开口令"
+              autoFocus
+            />
+            <button type="submit" className="nav-btn primary">
+              解锁
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading && !needsPassword && !error && (
+        <div className="stage-empty">正在解析 PDF…</div>
+      )}
+
+      {!loading && !needsPassword && !error && (
         <>
           <div className="stage-canvas stage-canvas--pdf">
             <canvas ref={canvasRef} />
