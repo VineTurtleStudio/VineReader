@@ -12,6 +12,8 @@
 | React / React DOM | 前端 UI 运行时 | MIT | 随前端产物分发 |
 | @tauri-apps/api | 前端调用 Tauri 核心能力的封装 | MIT / Apache-2.0 | 与 Rust 侧插件对应 |
 | serde / serde_json | 序列化与 IPC 数据结构 | MIT / Apache-2.0 | Rust 生态标准库 |
+| rusqlite | 本地书库与批注持久化（bundled SQLite） | MIT / Apache-2.0 | SQLite 本体为公有领域；编译进二进制 |
+| ureq + rustls | 在线元数据检索的同步 HTTP 客户端（纯 Rust TLS） | MIT / Apache-2.0 | 仅按需单书请求；不内置系统 TLS 依赖 |
 
 > 构建工具（Vite、TypeScript、@vitejs/plugin-react）仅用于开发期打包，不随应用产物分发。
 

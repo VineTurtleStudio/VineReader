@@ -190,9 +190,21 @@ impl DbState {
         Ok(abs)
     }
 
-    /// 读取某一条书库记录。
-    pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {
+    /// 判断给定文件路径是否为已入库的书库条目（白名单校验）。
+    pub fn path_is_tracked(&self, raw: &str) -> Result<bool, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM books WHERE file_path = ?1",
+                [raw],
+                |row| row.get(0),
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(count > 0)
+    }
+
+    /// 读取某一条书库记录。
+    pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {        let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
                 r#"

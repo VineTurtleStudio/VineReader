@@ -49,10 +49,25 @@ fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, String
     state.list_books()
 }
 
+/// 校验路径已入库且不含穿越组件；未登记路径拒绝访问。
+fn ensure_tracked(state: &tauri::State<'_, DbState>, raw: &str) -> Result<(), String> {
+    if library::path_traverses(raw) {
+        return Err("路径非法：包含目录穿越".to_string());
+    }
+    if !state.path_is_tracked(raw)? {
+        return Err("未入库的路径，禁止访问".to_string());
+    }
+    Ok(())
+}
+
 /// 读取本地文件的全部字节，供前端内核（foliate-js / PDF.js）加载。
-/// 受控读取；后续接入书库目录白名单与路径规范化校验。
+/// 仅允许读取书库已登记条目；路径经白名单与穿越校验。
 #[tauri::command]
-fn read_file_bytes(path: String) -> Result<Vec<u8>, String> {
+fn read_file_bytes(
+    state: tauri::State<'_, DbState>,
+    path: String,
+) -> Result<Vec<u8>, String> {
+    ensure_tracked(&state, &path)?;
     let p = library::normalize_path(&path);
     if !p.is_file() {
         return Err("文件不存在或不可读".to_string());
@@ -62,7 +77,11 @@ fn read_file_bytes(path: String) -> Result<Vec<u8>, String> {
 
 /// 列出散图文件夹内按自然排序的图片路径，供漫画/图集阶段渲染。
 #[tauri::command]
-fn list_directory_images(dir: String) -> Result<Vec<String>, String> {
+fn list_directory_images(
+    state: tauri::State<'_, DbState>,
+    dir: String,
+) -> Result<Vec<String>, String> {
+    ensure_tracked(&state, &dir)?;
     let p = library::normalize_path(&dir);
     if !p.is_dir() {
         return Err("路径不是有效目录".to_string());
@@ -133,7 +152,12 @@ fn delete_annotation(
 
 /// 列出压缩包内按自然排序的图片条目；加密包无口令时返回 NEEDS_PASSWORD。
 #[tauri::command]
-fn list_archive_images(path: String, password: Option<String>) -> Result<Vec<String>, String> {
+fn list_archive_images(
+    state: tauri::State<'_, DbState>,
+    path: String,
+    password: Option<String>,
+) -> Result<Vec<String>, String> {
+    ensure_tracked(&state, &path)?;
     let p = library::normalize_path(&path);
     archive::list_archive_images(&p, password.as_deref())
 }
@@ -141,10 +165,15 @@ fn list_archive_images(path: String, password: Option<String>) -> Result<Vec<Str
 /// 读取压缩包内指定条目字节；加密条目凭口令解密。
 #[tauri::command]
 fn read_archive_entry(
+    state: tauri::State<'_, DbState>,
     path: String,
     name: String,
     password: Option<String>,
 ) -> Result<Vec<u8>, String> {
+    ensure_tracked(&state, &path)?;
+    if name.contains("..") {
+        return Err("压缩包条目路径非法".to_string());
+    }
     let p = library::normalize_path(&path);
     archive::read_archive_entry(&p, &name, password.as_deref())
 }

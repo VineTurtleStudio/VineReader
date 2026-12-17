@@ -258,9 +258,16 @@ pub fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> 
     }
 }
 
-/// 路径规范化后用于白名单校验与去重；当前仅做字符串规整，后续补绝对路径与越界检查。
+/// 路径规范化后用于白名单校验与去重；当前仅做字符串规整，后续补绝对路径归一。
 pub fn normalize_path(raw: &str) -> PathBuf {
     PathBuf::from(raw)
+}
+
+/// 判断路径是否包含父目录穿越组件（`..`），用于拒绝越界访问。
+pub fn path_traverses(raw: &str) -> bool {
+    Path::new(raw)
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
 }
 
 /// 把书 ID 规整为安全文件名片段：保留字母数字、`-`、`_`、`.`，其余替换为 `_`，超长截断。
