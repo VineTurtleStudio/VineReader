@@ -18,7 +18,14 @@ import {
 import { listAnnotations, upsertAnnotation } from "../lib/annotations";
 import type { AnnotationAnchor } from "../types/annotation";
 import type { StageNav } from "../types/view";
-import { FONT_SIZE_STEPS, getReadFontSize, setReadFontSize } from "../lib/settings";
+import {
+  FONT_SIZE_STEPS,
+  LINE_HEIGHT_STEPS,
+  getReadFontSize,
+  getReadLineHeight,
+  setReadFontSize,
+  setReadLineHeight,
+} from "../lib/settings";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
@@ -35,12 +42,16 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
 }
 
-/** 把字号注入当前文字书样式；失败不阻断阅读。 */
-function applyFontSize(view: FoliateViewHandle, px: number): void {
+/** 把字号 / 行距注入当前文字书样式；失败不阻断阅读。 */
+function applyTypography(
+  view: FoliateViewHandle,
+  px: number,
+  lineHeight: number,
+): void {
   try {
-    view.renderer?.setStyles?.(`body { font-size: ${px}px; }`);
+    view.renderer?.setStyles?.(`body { font-size: ${px}px; line-height: ${lineHeight}; }`);
   } catch {
-    // 样式注入失败沿用内核默认字号。
+    // 样式注入失败沿用内核默认排版。
   }
 }
 
@@ -54,6 +65,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   const [fraction, setFraction] = useState(0);
   const [selection, setSelection] = useState<FoliateSelection | null>(null);
   const [fontSize, setFontSize] = useState(getReadFontSize);
+  const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -64,6 +76,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   onNavReadyRef.current = onNavReady;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
+  const lineHeightRef = useRef(lineHeight);
+  lineHeightRef.current = lineHeight;
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +158,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
           const handler = () => setSelection(readFoliateSelection(view));
           doc.addEventListener("mouseup", handler);
           docHandlers.push({ doc, handler });
-          applyFontSize(view, fontSizeRef.current);
+          applyTypography(view, fontSizeRef.current, lineHeightRef.current);
         };
         view.addEventListener("load", loadHandler);
 
@@ -175,11 +189,11 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
     };
   }, [book.filePath, book.id]);
 
-  // 字号档位变化时重新注入当前章节样式。
+  // 字号 / 行距档位变化时重新注入当前章节样式。
   useEffect(() => {
     const view = viewRef.current;
-    if (view) applyFontSize(view, fontSize);
-  }, [fontSize]);
+    if (view) applyTypography(view, fontSize, lineHeight);
+  }, [fontSize, lineHeight]);
 
   const stepFontSize = (dir: 1 | -1) => {
     const current = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
@@ -188,6 +202,15 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
     const px = FONT_SIZE_STEPS[nextIdx];
     setFontSize(px);
     setReadFontSize(px);
+  };
+
+  const stepLineHeight = (dir: 1 | -1) => {
+    const current = LINE_HEIGHT_STEPS.indexOf(lineHeight as (typeof LINE_HEIGHT_STEPS)[number]);
+    const base = current < 0 ? 2 : current;
+    const nextIdx = Math.min(LINE_HEIGHT_STEPS.length - 1, Math.max(0, base + dir));
+    const value = LINE_HEIGHT_STEPS[nextIdx];
+    setLineHeight(value);
+    setReadLineHeight(value);
   };
 
   const saveHighlight = async () => {
@@ -214,6 +237,10 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
   const sizeIndex = FONT_SIZE_STEPS.indexOf(fontSize as (typeof FONT_SIZE_STEPS)[number]);
   const isMinSize = sizeIndex <= 0;
   const isMaxSize = sizeIndex >= FONT_SIZE_STEPS.length - 1;
+
+  const lineIndex = LINE_HEIGHT_STEPS.indexOf(lineHeight as (typeof LINE_HEIGHT_STEPS)[number]);
+  const isMinLine = lineIndex <= 0;
+  const isMaxLine = lineIndex >= LINE_HEIGHT_STEPS.length - 1;
 
   return (
     <div className="stage-wrap">
@@ -271,6 +298,27 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNa
                 onClick={() => stepFontSize(1)}
               >
                 A+
+              </button>
+            </div>
+            <div className="font-size-group" aria-label="行距调节">
+              <button
+                type="button"
+                className="nav-btn"
+                aria-label="减小行距"
+                disabled={isMinLine}
+                onClick={() => stepLineHeight(-1)}
+              >
+                行距-
+              </button>
+              <span className="font-size-value">{lineHeight.toFixed(1)}</span>
+              <button
+                type="button"
+                className="nav-btn"
+                aria-label="增大行距"
+                disabled={isMaxLine}
+                onClick={() => stepLineHeight(1)}
+              >
+                行距+
               </button>
             </div>
             {toc.length > 0 && (
