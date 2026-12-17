@@ -298,14 +298,23 @@ fn apply_metadata(
 ) -> Result<(), String> {
     state.apply_metadata(&book_id, &title, &author)?;
 
+    // 封面为可选附加项：下载 / 写盘失败只留痕，不回滚已回填的标题作者，也不覆盖本地封面。
     if let Some(url) = cover_url.as_deref() {
         if !url.trim().is_empty() {
-            let (bytes, ext) = metadata::download_cover(url)?;
-            let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
-            let cover_path = state.covers_dir().join(file_name);
-            std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
-            let abs = cover_path.to_string_lossy().into_owned();
-            state.set_cover(&book_id, &abs)?;
+            match metadata::download_cover(url) {
+                Ok((bytes, ext)) => {
+                    let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
+                    let cover_path = state.covers_dir().join(file_name);
+                    if let Err(e) = std::fs::write(&cover_path, &bytes) {
+                        eprintln!("[VineReader] 封面缓存写入失败：{}", e);
+                    } else if let Some(abs) = cover_path.to_str() {
+                        if let Err(e) = state.set_cover(&book_id, abs) {
+                            eprintln!("[VineReader] 封面回写失败：{}", e);
+                        }
+                    }
+                }
+                Err(e) => eprintln!("[VineReader] 在线封面下载失败，保留本地封面：{}", e),
+            }
         }
     }
     Ok(())
