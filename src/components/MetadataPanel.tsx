@@ -21,6 +21,15 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [online, setOnline] = useState(isOnlineMetadataEnabled);
+  const [manualTitle, setManualTitle] = useState(book.title);
+  const [manualAuthor, setManualAuthor] = useState(book.author);
+  const [saving, setSaving] = useState(false);
+
+  // 切换书籍时重置手动编辑表单为当前本地信息。
+  useEffect(() => {
+    setManualTitle(book.title);
+    setManualAuthor(book.author);
+  }, [book.id, book.title, book.author]);
 
   useEffect(() => {
     setOnlineMetadataEnabled(online);
@@ -61,6 +70,26 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
       setBusy(false);
     }
   }, [book.id, meta, onApplied]);
+
+  // 手动回填标题 / 作者；不改源文件、不覆盖本地封面，封面地址传 null。
+  const saveManual = async () => {
+    const title = manualTitle.trim();
+    if (!title) {
+      setError("标题不能为空。");
+      return;
+    }
+    const author = manualAuthor.trim();
+    setSaving(true);
+    setError(null);
+    try {
+      await applyMetadata(book.id, title, author, null);
+      onApplied(book.id, { title, author, coverUrl: null, source: "manual", isbn: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <aside className="anno-panel">
@@ -114,6 +143,38 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
           </button>
         </div>
       )}
+
+      <div className="meta-manual">
+        <div className="anno-panel-subtitle">手动编辑</div>
+        <label className="meta-field">
+          <span>标题</span>
+          <input
+            className="shelf-search"
+            type="text"
+            value={manualTitle}
+            onChange={(e) => setManualTitle(e.target.value)}
+            aria-label="书名"
+          />
+        </label>
+        <label className="meta-field">
+          <span>作者</span>
+          <input
+            className="shelf-search"
+            type="text"
+            value={manualAuthor}
+            onChange={(e) => setManualAuthor(e.target.value)}
+            aria-label="作者"
+          />
+        </label>
+        <button
+          type="button"
+          className="nav-btn primary"
+          disabled={saving}
+          onClick={() => void saveManual()}
+        >
+          {saving ? "保存中…" : "保存修改"}
+        </button>
+      </div>
     </aside>
   );
 }
