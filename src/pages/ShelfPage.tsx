@@ -163,7 +163,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
 
   const exportBackup = async () => {
     if (!isTauri()) {
-      setError("浏览器预览模式不可导出，请用桌面端启动。");
+      setError("此功能仅桌面端可用。");
       return;
     }
     setExporting(true);
@@ -176,7 +176,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       });
       if (typeof target === "string") {
         await exportLibrary(target);
-        setNotice("备份已导出到所选文件。");
+        setNotice("备份已导出");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -187,7 +187,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
 
   const importBackup = async () => {
     if (!isTauri()) {
-      setError("浏览器预览模式不可导入备份，请用桌面端启动。");
+      setError("此功能仅桌面端可用。");
       return;
     }
     setImporting(true);
@@ -202,10 +202,10 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
         const summary = await importLibrary(source);
         await onRefresh();
         if (summary.booksAdded === 0 && summary.annotationsAdded === 0) {
-          setNotice("备份中的书与批注本地均已存在，未新增内容。");
+          setNotice("备份里的书籍和批注本地都有，没有新增内容。");
         } else {
           setNotice(
-            `导入完成：新增 ${summary.booksAdded} 本书、${summary.annotationsAdded} 条批注。`,
+            `已导入 ${summary.booksAdded} 本书、${summary.annotationsAdded} 条批注`,
           );
         }
       }
@@ -218,7 +218,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
 
   const exportDiagnosticInfo = async () => {
     if (!isTauri()) {
-      setError("浏览器预览模式不可导出诊断，请用桌面端启动。");
+      setError("此功能仅桌面端可用。");
       return;
     }
     setDiagnosing(true);
@@ -231,7 +231,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       });
       if (typeof target === "string") {
         await exportDiagnostic(target);
-        setNotice("诊断信息已导出到所选文件。");
+        setNotice("诊断信息已导出");
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -247,7 +247,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     try {
       await addPaths(paths);
       await onRefresh();
-      setNotice(`已加入 ${paths.length} 个路径到书库。`);
+      setNotice(`已导入 ${paths.length} 项`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -283,11 +283,11 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
 
   const removeBook = async (book: BookMeta) => {
     if (!isTauri()) {
-      setError("浏览器预览模式不可管理本地书库，请用桌面端启动。");
+      setError("此功能仅桌面端可用。");
       return;
     }
     const ok = window.confirm(
-      `从书库移除《${book.title}》？\n批注将一并清理，源电子书文件保留。`,
+      `从书库移除《${book.title}》？\n该书的批注会一并删除，原文件不会被删除。`,
     );
     if (!ok) return;
     try {
@@ -300,7 +300,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
 
   const pickAndScan = async () => {
     if (!isTauri()) {
-      setError("浏览器预览模式不可扫描本地目录，请用 pnpm dev 启动桌面端。");
+      setError("此功能仅桌面端可用。");
       return;
     }
     setScanning(true);
@@ -328,11 +328,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       <header className="page-head">
         <div>
           <h1 className="page-title">书架</h1>
-          <p className="page-sub">
-            {books.length > 0
-              ? `本地书库共 ${books.length} 本 · 源文件只读，批注只存本地`
-              : "本地书库 · 源文件只读，批注只存本地"}
-          </p>
+          <p className="page-sub">本地书库</p>
         </div>
         <div className="page-head-actions">
           <button
@@ -429,8 +425,8 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
         {visible.length === 0 ? (
           <div className="shelf-empty">
             {books.length === 0
-              ? "暂无书籍 — 点击「导入文件夹」扫描本地书库"
-              : "没有匹配的书 — 调整关键词或筛选条件"}
+              ? "还没有书籍，点击「导入文件夹」添加"
+              : "没有找到符合条件的书籍"}
           </div>
         ) : (
           <>

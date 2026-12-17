@@ -117,7 +117,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   const saveManual = async () => {
     const title = manualTitle.trim();
     if (!title) {
-      setError("标题不能为空。");
+      setError("书名不能为空。");
       return;
     }
     const author = manualAuthor.trim();
@@ -136,7 +136,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   return (
     <aside className="anno-panel">
       <div className="anno-panel-header">
-        <span className="anno-panel-title">元数据校对 · {book.title}</span>
+        <span className="anno-panel-title">书籍信息</span>
       </div>
 
       <label className="meta-online">
@@ -145,12 +145,12 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
           checked={online}
           onChange={(e) => setOnline(e.target.checked)}
         />
-        允许联网查询公开书目
+        联网查询书籍信息
       </label>
 
-      {!online && <div className="stage-empty">已关闭联网校对，仅保留本地信息。</div>}
+      {!online && <div className="stage-empty">已关闭联网查询。</div>}
 
-      {loading && <div className="stage-empty">正在查询公开书目…</div>}
+      {loading && <div className="stage-empty">正在查询…</div>}
 
       {error && (
         <div className="stage-error" role="alert">
@@ -159,7 +159,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
       )}
 
       {!loading && !error && !meta && (
-        <div className="stage-empty">未匹配到在线书目，已保留本地信息。</div>
+        <div className="stage-empty">没有找到匹配的书籍信息。</div>
       )}
 
       {!loading && !error && meta && (
@@ -181,15 +181,15 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
             disabled={busy}
             onClick={apply}
           >
-            {busy ? "回填中…" : "采用在线信息"}
+            {busy ? "应用中…" : "使用该信息"}
           </button>
         </div>
       )}
 
       <div className="meta-manual">
-        <div className="anno-panel-subtitle">手动编辑</div>
+        <div className="anno-panel-subtitle">手动修改</div>
         <label className="meta-field">
-          <span>标题</span>
+          <span>书名</span>
           <input
             className="shelf-search"
             type="text"
@@ -233,7 +233,7 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
           disabled={coverSaving}
           onClick={() => coverInputRef.current?.click()}
         >
-          {coverSaving ? "封面保存中…" : "选择本地封面"}
+          {coverSaving ? "保存中…" : "选择本地封面"}
         </button>
       </div>
     </aside>

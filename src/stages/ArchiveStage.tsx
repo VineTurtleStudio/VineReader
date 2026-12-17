@@ -31,7 +31,7 @@ const NEEDS_PASSWORD = "NEEDS_PASSWORD";
 const WRONG_PASSWORD = "WRONG_PASSWORD";
 const UNSUPPORTED = "UNSUPPORTED_CONTAINER";
 
-const UNSUPPORTED_MESSAGE = "该压缩包格式暂不支持（RAR 受受限许可约束，一期未接入）";
+const UNSUPPORTED_MESSAGE = "暂不支持 RAR 格式";
 
 function mimeByPath(path: string): string {
   const ext = path.split(".").pop()?.toLowerCase();
@@ -415,14 +415,14 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
 
       {needsPassword && !error && (
         <form className="password-box" onSubmit={submitPassword}>
-          <div className="password-title">该压缩包已加密，请输入打开口令</div>
-          {passwordError && <div className="stage-error">口令不正确，请重试</div>}
+          <div className="password-title">此压缩包已加密，请输入密码</div>
+          {passwordError && <div className="stage-error">密码不正确，请重试</div>}
           <div className="password-row">
             <input
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="打开口令"
+              placeholder="密码"
               autoFocus
             />
             <button type="submit" className="nav-btn primary">
@@ -437,7 +437,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
       )}
 
       {!needsPassword && !error && !listing && images.length === 0 && (
-        <div className="stage-empty">压缩包内未识别到图片</div>
+        <div className="stage-empty">压缩包中没有图片</div>
       )}
 
       {!needsPassword && !error && !listing && images.length > 0 && (

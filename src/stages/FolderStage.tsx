@@ -294,7 +294,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       )}
       {!error && listing && <div className="stage-empty">正在读取文件夹…</div>}
       {!error && !listing && images.length === 0 && (
-        <div className="stage-empty">该文件夹内未识别到图片</div>
+        <div className="stage-empty">文件夹中没有图片</div>
       )}
       {!error && !listing && images.length > 0 && (
         <>

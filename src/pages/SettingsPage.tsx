@@ -100,7 +100,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
       });
       if (typeof target === "string") {
         await exportDiagnostic(target);
-        setNotice("诊断信息已导出到所选文件。");
+        setNotice("诊断信息已导出");
       }
     } catch (e) {
       setDiagError(e instanceof Error ? e.message : String(e));
@@ -117,7 +117,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
 
   const removeEntry = async (entry: SourceEntry) => {
     const ok = window.confirm(
-      `从书库移除该${entry.kind === "dir" ? "文件夹" : "文件"}下的全部条目？\n批注将一并清理，源文件 / 目录保留。`,
+      `确定移除这个${entry.kind === "dir" ? "文件夹" : "文件"}来源？\n该来源下的书籍记录和批注会被删除，原文件不受影响。`,
     );
     if (!ok) return;
     setBusyId(entry.id);
@@ -181,13 +181,13 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
       <header className="page-head">
         <div>
           <h1 className="page-title">设置</h1>
-          <p className="page-sub">外观、排版与本地数据 · 所有改动即时生效</p>
+          <p className="page-sub">外观、阅读和本地数据</p>
         </div>
       </header>
 
       <section className="settings-group">
-        <h2 className="settings-subtitle">外观主题</h2>
-        <div className="settings-options" role="radiogroup" aria-label="外观主题">
+        <h2 className="settings-subtitle">主题</h2>
+        <div className="settings-options" role="radiogroup" aria-label="主题">
           {THEME_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -204,7 +204,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-subtitle">文字排版</h2>
+        <h2 className="settings-subtitle">阅读排版</h2>
         <div className="settings-row">
           <span className="settings-label">字号</span>
           <div className="settings-options">
@@ -237,7 +237,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             ))}
           </div>
         </div>
-        <p className="settings-hint">排版偏好作用于文字书与纯文本，修改后已打开的书籍实时重排。</p>
+        <p className="settings-hint">适用于文字书和纯文本，调整后立即生效。</p>
       </section>
 
       <section className="settings-group">
@@ -277,8 +277,8 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
           </div>
         </div>
         <div className="settings-row">
-          <span className="settings-label">漫画图集</span>
-          <div className="settings-options" role="radiogroup" aria-label="漫画图集显示方式">
+          <span className="settings-label">漫画 / 图集</span>
+          <div className="settings-options" role="radiogroup" aria-label="漫画 / 图集显示方式">
             {(Object.keys(COMIC_LAYOUT_LABEL) as ComicLayout[]).map((value) => (
               <button
                 key={value}
@@ -310,31 +310,29 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             ))}
           </div>
         </div>
-        <p className="settings-hint">
-          默认均为翻页阅读：文字书单栏翻页、PDF 与漫画整页适应窗口、纯文本按页分栏；也可改为双栏 / 双页或连续滚动。阅读器底栏可随时临时切换。
-        </p>
+        <p className="settings-hint">也可以在阅读器底部的工具栏里临时切换。</p>
       </section>
 
       <section className="settings-group">
         <label className="settings-toggle">
           <input type="checkbox" checked={online} onChange={toggleOnline} />
-          <span>联网查询公开书目元数据（Open Library / Google Books）</span>
+          <span>联网获取书籍信息（Open Library / Google Books）</span>
         </label>
         <p className="settings-hint">
-          关闭后不再发起在线请求；所有偏好、批注与封面缓存仅保存在本机。
+          关闭后不会联网查询，只使用本地信息。
         </p>
       </section>
 
       <section className="settings-group">
         <h2 className="settings-subtitle">导入来源</h2>
         <p className="settings-hint">
-          这里列出扫入书库的文件夹与单独文件；移除来源只清本地库记录与批注，不删除源文件。
+          已导入的文件夹和文件。移除时只删除本地记录和批注，不会删除原文件。
         </p>
         {sourceError && <p className="shelf-error" role="alert">{sourceError}</p>}
         {!isTauri() ? (
-          <p className="settings-hint">浏览器预览不可管理本地来源，请用桌面端启动。</p>
+          <p className="settings-hint">仅桌面端可用。</p>
         ) : sources.length === 0 ? (
-          <p className="settings-hint">暂无导入来源。</p>
+          <p className="settings-hint">还没有导入任何文件夹或文件。</p>
         ) : (
           <ul className="source-list" aria-label="导入来源列表">
             {sources.map((entry) => (
@@ -360,16 +358,16 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-subtitle">诊断 · 最近打开失败</h2>
+        <h2 className="settings-subtitle">打开失败记录</h2>
         <p className="settings-hint">
-          这里记录最近打开失败的书籍、阶段与错误摘要（不含正文与口令）；复现问题后可导出诊断信息便于反馈。
+          最近打开失败的书籍和错误信息，不包含正文和密码。
         </p>
         {diagError && <p className="shelf-error" role="alert">{diagError}</p>}
         {notice && <p className="shelf-notice" role="status">{notice}</p>}
         {!isTauri() ? (
-          <p className="settings-hint">浏览器预览不可读取本地诊断，请用桌面端启动。</p>
+          <p className="settings-hint">仅桌面端可用。</p>
         ) : failures.length === 0 ? (
-          <p className="settings-hint">最近没有打开失败记录。</p>
+          <p className="settings-hint">暂无记录。</p>
         ) : (
           <ul className="source-list" aria-label="最近打开失败记录">
             {failures.map((f, i) => (

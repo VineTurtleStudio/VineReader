@@ -147,20 +147,20 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
   return (
     <aside className="anno-panel">
       <div className="anno-panel-header">
-        <span className="anno-panel-title">批注 · {book.title}</span>
+        <span className="anno-panel-title">批注</span>
         <button type="button" className="nav-btn" onClick={addBookmark}>
-          + 加书签
+          添加书签
         </button>
       </div>
 
       {error && (
         <div className="stage-error" role="alert">
-          批注读取失败：{error}
+          读取批注失败：{error}
         </div>
       )}
 
       {annotations.length === 0 && !error && (
-        <div className="stage-empty">还没有批注，可在当前位置添加书签。</div>
+        <div className="stage-empty">还没有批注。</div>
       )}
 
       <ul className="anno-list">
@@ -183,13 +183,13 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
                 aria-label="删除批注"
                 onClick={() => remove(item)}
               >
-                删
+                删除
               </button>
             </div>
             {item.excerpt && <div className="anno-excerpt">{item.excerpt}</div>}
             <textarea
               className="anno-note"
-              placeholder="记点笔记…"
+              placeholder="添加笔记…"
               defaultValue={item.note}
               rows={2}
               onBlur={(e) => {

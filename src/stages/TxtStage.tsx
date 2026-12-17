@@ -287,7 +287,7 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
           prefix="打开文本失败"
         />
       )}
-      {!error && loading && <div className="stage-empty">正在打开文本…</div>}
+      {!error && loading && <div className="stage-empty">正在打开…</div>}
       {ready && (
         <>
           <div

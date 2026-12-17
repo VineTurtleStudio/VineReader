@@ -459,7 +459,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                 {selection.excerpt}
               </span>
               <button type="button" className="nav-btn primary" onClick={saveHighlight}>
-                加高亮
+                添加高亮
               </button>
               <button type="button" className="nav-btn" onClick={() => setSelection(null)}>
                 取消
@@ -472,7 +472,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                 <input
                   className="shelf-search"
                   type="search"
-                  placeholder="在本书中搜索…"
+                  placeholder="搜索本书内容"
                   value={query}
                   autoFocus
                   onChange={(e) => setQuery(e.target.value)}
@@ -487,7 +487,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                   disabled={searching}
                   onClick={() => void runSearch(query)}
                 >
-                  {searching ? "检索中…" : "查找"}
+                  {searching ? "搜索中…" : "搜索"}
                 </button>
                 <span className="search-count">{hits.length > 0 ? `${hits.length} 条` : ""}</span>
                 <button type="button" className="nav-btn" aria-label="关闭搜索" onClick={closeSearch}>
@@ -534,14 +534,14 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
           message={error}
           prefix={
             unsupported
-              ? `「${book.format.toUpperCase()}」暂未接入解析`
+              ? `暂不支持 ${book.format.toUpperCase()} 格式`
               : "打开失败"
           }
         />
       )}
       {!error && loading && (
         <div className="stage-loading" role="status">
-          正在打开书籍…
+          正在打开…
         </div>
       )}
       {!error && !loading && (

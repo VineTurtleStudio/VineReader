@@ -171,7 +171,7 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
         </button>
         <span className="sidebar-status">
           <span className="sidebar-status-dot" aria-hidden="true" />
-          <span>本地优先 · v0.1.0</span>
+          <span>v0.1.0</span>
         </span>
       </div>
     </aside>

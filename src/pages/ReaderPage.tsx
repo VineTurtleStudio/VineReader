@@ -99,7 +99,7 @@ export function ReaderPage({
   if (!book) {
     return (
       <main className="page reader-page">
-        <div className="stage-empty">未选择书籍</div>
+        <div className="stage-empty">还没有打开书籍</div>
       </main>
     );
   }
@@ -128,7 +128,7 @@ export function ReaderPage({
           aria-pressed={panel === "metadata"}
           onClick={() => togglePanel("metadata")}
         >
-          校对
+          书籍信息
         </button>
       </div>
       <div className="reader-progressbar">
@@ -139,7 +139,7 @@ export function ReaderPage({
           step={1}
           value={Math.round((scrub ?? fraction) * 1000)}
           aria-label="阅读进度条"
-          title="拖动跳转到对应进度"
+          title="拖动跳转"
           onChange={(e) => setScrub(Number(e.target.value) / 1000)}
           onPointerUp={commitScrub}
           onKeyUp={commitScrub}

@@ -75,12 +75,12 @@
         "ext": ["cbz", "zip", "cbt", "tar", "tgz", "cb7", "7z", "cbr", "rar"],
         "mimeType": "application/x-cbz",
         "name": "漫画 / 图集压缩包",
-        "description": "漫画书压缩包（CBZ / CBT / CB7 / CBR 等）",
+        "description": "漫画压缩包（CBZ / CBT / CB7）",
         "role": "Viewer"
       }
     ],
-    "shortDescription": "VineReader 本地电子书阅读器 / local e-book reader",
-    "longDescription": "VineReader 是一个本地优先、跨平台的电子书阅读器，覆盖散图文件夹、CBZ、加密 CBZ、EPUB、MOBI 等格式；封面与元数据可联网校对并本地缓存，批注默认只存本地、不回写原文件。A local-first cross-platform e-book reader covering image folders, CBZ, encrypted CBZ, EPUB and MOBI, with locally cached metadata/covers and annotations kept off the source files.",
+    "shortDescription": "VineReader 电子书阅读器",
+    "longDescription": "VineReader 是一款跨平台本地电子书阅读器，支持 EPUB、MOBI、FB2、PDF、TXT、CBZ 等漫画压缩包和散图文件夹，可打开带密码的 PDF 与压缩包，支持书名、作者与封面的修改，阅读进度和批注保存在本地。A lightweight cross-platform e-book reader for EPUB, MOBI, FB2, PDF, TXT, comic archives (CBZ / CBT / CB7) and image folders. It opens password-protected PDFs and archives, and keeps reading progress and annotations on your device.",
     "icon": [
       "icons/32x32.png",
       "icons/64x64.png",

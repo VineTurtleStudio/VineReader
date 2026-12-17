@@ -358,13 +358,13 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
 
       {needsPassword && !error && (
         <form className="password-box" onSubmit={submitPassword}>
-          <div className="password-title">该 PDF 已加密，请输入打开口令</div>
+          <div className="password-title">此 PDF 有密码保护，请输入密码</div>
           <div className="password-row">
             <input
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="打开口令"
+              placeholder="密码"
               autoFocus
             />
             <button type="submit" className="nav-btn primary">
@@ -375,7 +375,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       )}
 
       {loading && !needsPassword && !error && (
-        <div className="stage-empty">正在解析 PDF…</div>
+        <div className="stage-empty">正在打开…</div>
       )}
 
       {ready && (

@@ -120,7 +120,7 @@ async fn scan_directory(
 ) -> Result<Vec<BookEntry>, String> {
     let path = library::normalize_path(&dir);
     if !path.is_dir() {
-        return Err("路径不是有效目录".to_string());
+        return Err("不是有效的文件夹".to_string());
     }
     let added_at = now_secs();
     let source_id = state.upsert_source(&path.to_string_lossy(), "dir", added_at)?;
@@ -186,11 +186,11 @@ async fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, 
 /// 校验路径已入库且不含穿越组件；未登记路径（或已登记散图目录之外的文件）拒绝访问。
 fn ensure_tracked(state: &tauri::State<'_, DbState>, raw: &str) -> Result<(), String> {
     if library::path_traverses(raw) {
-        return Err("路径非法：包含目录穿越".to_string());
+        return Err("无效的文件路径".to_string());
     }
     let tracked = state.path_is_tracked(raw)? || state.path_under_tracked_dir(raw)?;
     if !tracked {
-        return Err("未入库的路径，禁止访问".to_string());
+        return Err("该文件不在书库中，无法读取".to_string());
     }
     Ok(())
 }
@@ -218,7 +218,7 @@ async fn read_file_bytes(
     })?;
     if meta.len() > BOOK_FILE_MAX_BYTES {
         eprintln!("[read_file_bytes] 过大：{path} ({} bytes)", meta.len());
-        return Err("文件过大（超过 300MB），当前版本暂不打开".to_string());
+        return Err("文件超过 300MB，无法打开".to_string());
     }
     // 以原始字节（ArrayBuffer）经 IPC 返回，避免 JSON 数字数组把大文件序列化 / 解析卡死。
     let bytes = std::fs::read(&p).map_err(|e| {
@@ -237,7 +237,7 @@ fn list_directory_images(
     ensure_tracked(&state, &dir)?;
     let p = library::normalize_path(&dir);
     if !p.is_dir() {
-        return Err("路径不是有效目录".to_string());
+        return Err("不是有效的文件夹".to_string());
     }
     Ok(library::list_directory_images(&p))
 }
@@ -260,7 +260,7 @@ fn save_cover(
     }
     const COVER_MAX_BYTES: usize = 8 * 1024 * 1024;
     if bytes.len() > COVER_MAX_BYTES {
-        return Err("封面图片过大，请先压缩或换用较小的图片".to_string());
+        return Err("封面图片过大".to_string());
     }
     let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
     let cover_path = state.covers_dir().join(file_name);
@@ -356,7 +356,7 @@ async fn read_archive_entry(
 ) -> Result<Response, String> {
     ensure_tracked(&state, &path)?;
     if name.contains("..") {
-        return Err("压缩包条目路径非法".to_string());
+        return Err("压缩包内的条目路径无效".to_string());
     }
     let p = library::normalize_path(&path);
     let bytes = archive::read_archive_entry(&p, &name, password.as_deref()).map_err(|e| {
@@ -420,7 +420,7 @@ fn export_library(
     target_path: String,
 ) -> Result<String, String> {
     if library::path_traverses(&target_path) {
-        return Err("导出路径非法：包含目录穿越".to_string());
+        return Err("无效的导出路径".to_string());
     }
     let dump = state.export_dump()?;
     let json = serde_json::to_string_pretty(&dump).map_err(|e| e.to_string())?;
@@ -440,7 +440,7 @@ fn import_library(
     source_path: String,
 ) -> Result<ImportSummary, String> {
     if library::path_traverses(&source_path) {
-        return Err("导入路径非法：包含目录穿越".to_string());
+        return Err("无效的导入路径".to_string());
     }
     let p = library::normalize_path(&source_path);
     if !p.is_file() {
@@ -451,7 +451,7 @@ fn import_library(
         serde_json::from_str(&text).map_err(|_| "备份文件不是有效 JSON".to_string())?;
     let app = dump.get("app").and_then(|v| v.as_str()).unwrap_or("");
     if app != "VineReader" {
-        return Err("备份文件不是 VineReader 导出".to_string());
+        return Err("不是 VineReader 备份文件".to_string());
     }
     state.import_dump(&dump)
 }
@@ -495,7 +495,7 @@ fn export_diagnostic(
     target_path: String,
 ) -> Result<String, String> {
     if library::path_traverses(&target_path) {
-        return Err("导出路径非法：包含目录穿越".to_string());
+        return Err("无效的导出路径".to_string());
     }
     let info = collect_diagnostic(&app, &state)?;
     let json = serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?;
