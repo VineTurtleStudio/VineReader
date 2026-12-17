@@ -123,6 +123,9 @@ function inferMime(name: string): string {
       return "application/epub+zip";
     case "mobi":
       return "application/x-mobipocket-ebook";
+    case "prc":
+    case "pdb":
+      return "application/x-palm-database";
     case "azw3":
     case "azw":
       return "application/vnd.amazon.ebook";
