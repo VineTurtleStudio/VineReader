@@ -166,12 +166,18 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         });
 
         relocateHandler = (e: Event) => {
-          const detail = (e as CustomEvent<{ fraction?: number }>).detail;
+          const detail = (e as CustomEvent<{
+            fraction?: number;
+            tocItem?: { href?: string };
+          }>).detail;
           const frac = detail?.fraction;
           if (typeof frac === "number" && Number.isFinite(frac)) {
             setFraction(frac);
             onProgressRef.current?.(book.id, frac);
           }
+          // 目录下拉跟随当前章节；tocItem 缺失时保持原选中态。
+          const tocHref = detail?.tocItem?.href;
+          if (tocHref) setTocHref(tocHref);
         };
         view.addEventListener("relocate", relocateHandler);
 
