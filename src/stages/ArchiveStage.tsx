@@ -162,6 +162,39 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
     }
   }, [images, index]);
 
+  // 后台预取相邻页（±1），命中缓存后翻页无需再等待；失败不阻断当前页。
+  useEffect(() => {
+    if (images.length === 0 || needsPassword) return;
+    let cancelled = false;
+    const targets = [index - 1, index + 1].filter((i) => i >= 0 && i < images.length);
+    (async () => {
+      for (const i of targets) {
+        const name = images[i];
+        if (cancelled || urlCache.current.has(name)) continue;
+        try {
+          let bytes = bytesCache.current.get(name);
+          if (!bytes) {
+            const raw = await call<number[]>("read_archive_entry", {
+              path: book.filePath,
+              name,
+              password,
+            });
+            if (cancelled) return;
+            bytes = Uint8Array.from(raw);
+            bytesCache.current.set(name, bytes);
+          }
+          const blob = new Blob([bytes], { type: mimeByPath(name) });
+          urlCache.current.set(name, URL.createObjectURL(blob));
+        } catch {
+          // 预取失败进入该页时再按需加载。
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [images, index, book.filePath, password, needsPassword]);
+
   // 离开阶段时释放全部 blob URL。
   useEffect(() => {
     const cache = urlCache.current;

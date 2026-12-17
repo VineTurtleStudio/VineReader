@@ -90,6 +90,30 @@ export function FolderStage({ book, onProgress }: FolderStageProps) {
     }
   }, [images, index]);
 
+  // 后台预取相邻页（±1），命中缓存后翻页无需再等待；失败不阻断当前页。
+  useEffect(() => {
+    if (images.length === 0) return;
+    let cancelled = false;
+    const targets = [index - 1, index + 1].filter((i) => i >= 0 && i < images.length);
+    (async () => {
+      for (const i of targets) {
+        const path = images[i];
+        if (cancelled || urlCache.current.has(path)) continue;
+        try {
+          const raw = await call<number[]>("read_file_bytes", { path });
+          if (cancelled) return;
+          const blob = new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) });
+          urlCache.current.set(path, URL.createObjectURL(blob));
+        } catch {
+          // 预取失败进入该页时再按需加载。
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [images, index]);
+
   // 离开阶段时释放全部 blob URL
   useEffect(() => {
     const cache = urlCache.current;
