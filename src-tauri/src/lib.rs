@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::Manager;
 
-use db::DbState;
+use db::{Annotation, AnnotationInput, DbState};
 use library::BookEntry;
 
 fn now_secs() -> i64 {
@@ -101,6 +101,33 @@ fn update_progress(
     state.set_progress(&book_id, progress)
 }
 
+/// 列出某本书的本地批注（书签 / 高亮 / 笔记）。
+#[tauri::command]
+fn list_annotations(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+) -> Result<Vec<Annotation>, String> {
+    state.list_annotations(&book_id)
+}
+
+/// 新建或更新一条本地批注；不回写源电子书文件。
+#[tauri::command]
+fn upsert_annotation(
+    state: tauri::State<'_, DbState>,
+    input: AnnotationInput,
+) -> Result<Annotation, String> {
+    state.upsert_annotation(input)
+}
+
+/// 删除一条本地批注。
+#[tauri::command]
+fn delete_annotation(
+    state: tauri::State<'_, DbState>,
+    id: String,
+) -> Result<(), String> {
+    state.delete_annotation(&id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -122,7 +149,10 @@ pub fn run() {
             read_file_bytes,
             list_directory_images,
             save_cover,
-            update_progress
+            update_progress,
+            list_annotations,
+            upsert_annotation,
+            delete_annotation
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

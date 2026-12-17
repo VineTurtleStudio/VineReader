@@ -1,7 +1,9 @@
+import { useCallback, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { FoliateStage } from "../stages/FoliateStage";
 import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
+import { AnnotationPanel } from "../components/AnnotationPanel";
 
 interface ReaderPageProps {
   book: BookMeta | null;
@@ -11,6 +13,17 @@ interface ReaderPageProps {
 }
 
 export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPageProps) {
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [fraction, setFraction] = useState(0);
+
+  const handleProgress = useCallback(
+    (bookId: string, progress: number) => {
+      setFraction(progress);
+      onProgress?.(bookId, progress);
+    },
+    [onProgress],
+  );
+
   if (!book) {
     return (
       <main className="page reader-page">
@@ -26,14 +39,27 @@ export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPag
           ← 返回书架
         </button>
         <span className="reader-title">{book.title}</span>
+        <button
+          type="button"
+          className="nav-btn"
+          aria-pressed={panelOpen}
+          onClick={() => setPanelOpen((v) => !v)}
+        >
+          批注
+        </button>
       </div>
-      {book.format === "pdf" ? (
-        <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={onProgress} />
-      ) : book.format === "folder" ? (
-        <FolderStage book={book} onProgress={onProgress} />
-      ) : (
-        <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={onProgress} />
-      )}
+      <div className="reader-body">
+        <div className="reader-stage">
+          {book.format === "pdf" ? (
+            <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+          ) : book.format === "folder" ? (
+            <FolderStage book={book} onProgress={handleProgress} />
+          ) : (
+            <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+          )}
+        </div>
+        {panelOpen && <AnnotationPanel book={book} currentFraction={fraction} />}
+      </div>
     </main>
   );
 }

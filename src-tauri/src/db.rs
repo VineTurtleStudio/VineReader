@@ -5,10 +5,53 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
 
 use crate::library::BookEntry;
+
+/// 一条本地批注：书签 / 高亮 / 笔记。
+/// 锚点以 JSON 字符串存放（位置、页码、片段等），具体结构随阅读内核而定。
+/// 批注只存本地库，不回写源电子书文件。
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Annotation {
+    pub id: String,
+    pub book_id: String,
+    pub kind: String,
+    pub anchor: String,
+    pub excerpt: String,
+    pub note: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+/// 新建或更新批注时的入参。`id` 为空表示新建。
+#[derive(Deserialize, Clone, Debug)]
+pub struct AnnotationInput {
+    pub id: Option<String>,
+    pub book_id: String,
+    pub kind: String,
+    pub anchor: String,
+    pub excerpt: String,
+    pub note: String,
+}
+
+fn now_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+fn new_id() -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("a{}", nanos)
+}
 
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
 pub struct DbState {
@@ -57,6 +100,18 @@ impl DbState {
                 added_at    INTEGER NOT NULL DEFAULT 0,
                 hash        TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS annotations (
+                id          TEXT PRIMARY KEY,
+                book_id     TEXT NOT NULL,
+                kind        TEXT NOT NULL,
+                anchor      TEXT NOT NULL DEFAULT '{}',
+                excerpt     TEXT NOT NULL DEFAULT '',
+                note        TEXT NOT NULL DEFAULT '',
+                created_at  INTEGER NOT NULL DEFAULT 0,
+                updated_at  INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_anno_book ON annotations(book_id, created_at);
             "#,
         )
         .map_err(|e| e.to_string())
@@ -168,5 +223,90 @@ impl DbState {
             entries.push(row);
         }
         Ok(entries)
+    }
+
+    /// 列出某本书的全部批注，按创建时间升序。
+    pub fn list_annotations(&self, book_id: &str) -> Result<Vec<Annotation>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                r#"
+                SELECT id, book_id, kind, anchor, excerpt, note, created_at, updated_at
+                FROM annotations
+                WHERE book_id = ?1
+                ORDER BY created_at ASC
+                "#,
+            )
+            .map_err(|e| e.to_string())?;
+
+        let rows = stmt
+            .query_map([book_id], |row| {
+                Ok(Annotation {
+                    id: row.get(0)?,
+                    book_id: row.get(1)?,
+                    kind: row.get(2)?,
+                    anchor: row.get(3)?,
+                    excerpt: row.get(4)?,
+                    note: row.get(5)?,
+                    created_at: row.get(6)?,
+                    updated_at: row.get(7)?,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// 新建或更新一条批注；`id` 为空时生成新记录。返回落库后的批注。
+    pub fn upsert_annotation(&self, input: AnnotationInput) -> Result<Annotation, String> {
+        let now = now_secs();
+        let id = input.id.clone().unwrap_or_else(new_id);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            r#"
+            INSERT INTO annotations (id, book_id, kind, anchor, excerpt, note, created_at, updated_at)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
+            ON CONFLICT(id) DO UPDATE SET
+                kind      = excluded.kind,
+                anchor    = excluded.anchor,
+                excerpt   = excluded.excerpt,
+                note      = excluded.note,
+                updated_at = excluded.updated_at
+            "#,
+            (
+                &id,
+                &input.book_id,
+                &input.kind,
+                &input.anchor,
+                &input.excerpt,
+                &input.note,
+                now,
+            ),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())?;
+
+        Ok(Annotation {
+            id,
+            book_id: input.book_id,
+            kind: input.kind,
+            anchor: input.anchor,
+            excerpt: input.excerpt,
+            note: input.note,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    /// 删除一条批注。
+    pub fn delete_annotation(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM annotations WHERE id = ?1", (id,))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
     }
 }
