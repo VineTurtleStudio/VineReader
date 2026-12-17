@@ -161,6 +161,10 @@ fn save_cover(
     if bytes.is_empty() {
         return Err("封面数据为空".to_string());
     }
+    const COVER_MAX_BYTES: usize = 8 * 1024 * 1024;
+    if bytes.len() > COVER_MAX_BYTES {
+        return Err("封面图片过大，请先压缩或换用较小的图片".to_string());
+    }
     let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
     let cover_path = state.covers_dir().join(file_name);
     std::fs::write(&cover_path, &bytes).map_err(|e| e.to_string())?;
