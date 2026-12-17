@@ -11,6 +11,8 @@ import {
   mountFoliateView,
   readBookFile,
   readFoliateSelection,
+  collectSearchHits,
+  type FoliateSearchHit,
   type FoliateSelection,
   type FoliateViewHandle,
   type TocItem,
@@ -75,6 +77,11 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const [selection, setSelection] = useState<FoliateSelection | null>(null);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<FoliateSearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [activeCfi, setActiveCfi] = useState<string | null>(null);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
   const onProgressRef = useRef(onProgress);
@@ -194,6 +201,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
       if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
       if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
       for (const { doc, handler } of docHandlers) doc.removeEventListener("mouseup", handler);
+      viewRef.current?.clearSearch();
       onViewReadyRef.current?.(null);
       onNavReadyRef.current?.(null);
       container.replaceChildren();
@@ -223,6 +231,35 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
     const value = LINE_HEIGHT_STEPS[nextIdx];
     setLineHeight(value);
     setReadLineHeight(value);
+  };
+
+  // 全书检索：收集命中并由内核绘制高亮；检索中忽略重复触发。
+  const runSearch = async (raw: string) => {
+    const view = viewRef.current;
+    const q = raw.trim();
+    if (!view || !q || searching) return;
+    setSearching(true);
+    setActiveCfi(null);
+    try {
+      setHits(await collectSearchHits(view.search({ query: q })));
+    } catch {
+      setHits([]);
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const jumpToHit = (hit: FoliateSearchHit) => {
+    setActiveCfi(hit.cfi);
+    void viewRef.current?.goTo(hit.cfi);
+  };
+
+  const closeSearch = () => {
+    viewRef.current?.clearSearch();
+    setSearchOpen(false);
+    setHits([]);
+    setQuery("");
+    setActiveCfi(null);
   };
 
   const saveHighlight = async () => {
@@ -276,6 +313,53 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
               <button type="button" className="nav-btn" onClick={() => setSelection(null)}>
                 取消
               </button>
+            </div>
+          )}
+          {searchOpen && (
+            <div className="search-panel">
+              <div className="search-bar">
+                <input
+                  className="shelf-search"
+                  type="search"
+                  placeholder="在本书中搜索…"
+                  value={query}
+                  autoFocus
+                  onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void runSearch(query);
+                  }}
+                  aria-label="书内搜索关键词"
+                />
+                <button
+                  type="button"
+                  className="nav-btn primary"
+                  disabled={searching}
+                  onClick={() => void runSearch(query)}
+                >
+                  {searching ? "检索中…" : "查找"}
+                </button>
+                <span className="search-count">{hits.length > 0 ? `${hits.length} 条` : ""}</span>
+                <button type="button" className="nav-btn" aria-label="关闭搜索" onClick={closeSearch}>
+                  ✕
+                </button>
+              </div>
+              {hits.length > 0 && (
+                <ul className="search-results">
+                  {hits.map((hit, i) => (
+                    <li key={`${hit.cfi}-${i}`}>
+                      <button
+                        type="button"
+                        className={`search-result${activeCfi === hit.cfi ? " active" : ""}`}
+                        onClick={() => jumpToHit(hit)}
+                      >
+                        <span className="search-result-excerpt" title={hit.excerpt}>
+                          {hit.excerpt}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
           <div className="stage-canvas" ref={containerRef} />
@@ -333,6 +417,14 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                 行距+
               </button>
             </div>
+            <button
+              type="button"
+              className="nav-btn"
+              aria-pressed={searchOpen}
+              onClick={() => (searchOpen ? closeSearch() : setSearchOpen(true))}
+            >
+              搜索
+            </button>
             {toc.length > 0 && (
               <select
                 className="shelf-select"

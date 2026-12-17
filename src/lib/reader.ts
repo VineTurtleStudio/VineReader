@@ -17,6 +17,12 @@ export interface FoliateContent {
   doc: Document;
 }
 
+/** 单条书内搜索命中：CFI 锚点与摘录文本。 */
+export interface FoliateSearchHit {
+  cfi: string;
+  excerpt: string;
+}
+
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
 export type FoliateViewHandle = HTMLElement & {
   open(file: File | Blob | string): Promise<void>;
@@ -32,6 +38,10 @@ export type FoliateViewHandle = HTMLElement & {
   deleteAnnotation(annotation: { value: string }): Promise<unknown>;
   /** 由章节索引与 DOM Range 生成 EPUB CFI。 */
   getCFI(index: number, range: Range): string;
+  /** 全书 / 章节关键词检索；异步产出命中，结束标记为 'done'。 */
+  search(opts: { query: string }): AsyncGenerator<unknown>;
+  /** 清除检索高亮与内部结果缓存。 */
+  clearSearch(): void;
   book: {
     metadata?: FolitateMetadata;
     getCover?: () => Promise<Blob | null>;
@@ -63,6 +73,30 @@ export function readFoliateSelection(view: FoliateViewHandle): FoliateSelection 
     return { index: content.index, range, excerpt, cfi };
   }
   return null;
+}
+
+/**
+ * 收集 foliate 检索器产出的全部命中；兼容全书模式（subitems 分组）与章节模式（单条 cfi）。
+ * 结果按产出顺序保留，供结果列表渲染与跳转。
+ */
+export async function collectSearchHits(
+  iter: AsyncGenerator<unknown>,
+): Promise<FoliateSearchHit[]> {
+  const hits: FoliateSearchHit[] = [];
+  for await (const res of iter) {
+    if (!res || typeof res !== "object") continue;
+    const r = res as Record<string, unknown>;
+    if (Array.isArray(r.subitems)) {
+      for (const sub of r.subitems as Array<Partial<FoliateSearchHit>>) {
+        if (sub && typeof sub.cfi === "string") {
+          hits.push({ cfi: sub.cfi, excerpt: sub.excerpt ?? "" });
+        }
+      }
+    } else if (typeof r.cfi === "string") {
+      hits.push({ cfi: r.cfi, excerpt: typeof r.excerpt === "string" ? r.excerpt : "" });
+    }
+  }
+  return hits;
 }
 
 /** 书籍元数据；字段可能为字符串或结构化对象，读取时需容错。 */
