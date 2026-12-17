@@ -609,12 +609,14 @@ impl DbState {
     pub fn export_dump(&self) -> Result<serde_json::Value, String> {
         let books = self.list_books()?;
         let annotations = self.list_all_annotations()?;
+        let sources = self.list_sources()?;
         Ok(serde_json::json!({
             "app": "VineReader",
             "version": 1,
             "exported_at": now_secs(),
             "books": books,
             "annotations": annotations,
+            "sources": sources,
         }))
     }
 
@@ -624,6 +626,34 @@ impl DbState {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut books_added = 0usize;
         let mut annotations_added = 0usize;
+
+        // 先还原导入来源目录；本地已有同 id / 同路径的记录保留，不覆盖。
+        if let Some(srcs) = dump.get("sources").and_then(|s| s.as_array()) {
+            for s in srcs {
+                let sid = s.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let path = s.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                if sid.is_empty() || path.is_empty() {
+                    continue;
+                }
+                let kind = s.get("kind").and_then(|x| x.as_str()).unwrap_or("dir").to_string();
+                let added_at = s.get("added_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                let exists: i64 = conn
+                    .query_row(
+                        "SELECT COUNT(*) FROM sources WHERE id = ?1 OR path = ?2",
+                        [&sid, &path],
+                        |row| row.get(0),
+                    )
+                    .map_err(|e| e.to_string())?;
+                if exists == 0 {
+                    conn.execute(
+                        "INSERT INTO sources (id, path, kind, added_at) VALUES (?1, ?2, ?3, ?4)",
+                        (&sid, &path, &kind, added_at),
+                    )
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
 
         if let Some(books) = dump.get("books").and_then(|b| b.as_array()) {
             for b in books {
@@ -670,11 +700,16 @@ impl DbState {
                     .unwrap_or(0.0)
                     .clamp(0.0, 1.0);
                 let added_at = b.get("added_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                let source_id = b
+                    .get("source_id")
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(|s| s.to_string());
 
                 conn.execute(
                     r#"
-                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)
+                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
                     "#,
                     (
                         &id,
@@ -685,6 +720,7 @@ impl DbState {
                         &file_path,
                         progress,
                         added_at,
+                        source_id,
                     ),
                 )
                 .map(|_| ())
