@@ -18,18 +18,23 @@ interface FoliateStageProps {
   book: BookMeta;
   /** 封面提取并缓存成功后回调，便于回书架刷新封面。 */
   onCoverSaved?: (bookId: string, coverPath: string) => void;
+  /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
+  onProgress?: (bookId: string, progress: number) => void;
 }
 
-export function FoliateStage({ book, onCoverSaved }: FoliateStageProps) {
+export function FoliateStage({ book, onCoverSaved, onProgress }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ title: string; author: string } | null>(null);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
 
   useEffect(() => {
     let cancelled = false;
+    let relocateHandler: ((e: Event) => void) | null = null;
     const container = containerRef.current;
     if (!container) return;
 
@@ -56,6 +61,16 @@ export function FoliateStage({ book, onCoverSaved }: FoliateStageProps) {
         if (cancelled) return;
         const view = mountFoliateView(container);
         viewRef.current = view;
+
+        relocateHandler = (e: Event) => {
+          const detail = (e as CustomEvent<{ fraction?: number }>).detail;
+          const fraction = detail?.fraction;
+          if (typeof fraction === "number" && Number.isFinite(fraction)) {
+            onProgressRef.current?.(book.id, fraction);
+          }
+        };
+        view.addEventListener("relocate", relocateHandler);
+
         await view.open(file);
         if (cancelled) return;
         const m = view.book?.metadata;
@@ -69,6 +84,7 @@ export function FoliateStage({ book, onCoverSaved }: FoliateStageProps) {
 
     return () => {
       cancelled = true;
+      if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
       container.replaceChildren();
       viewRef.current = null;
     };

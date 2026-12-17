@@ -101,6 +101,18 @@ impl DbState {
         .map_err(|e| e.to_string())
     }
 
+    /// 回写阅读进度（0–1，越界收敛）；进度只存本地库，不回写源文件。
+    pub fn set_progress(&self, book_id: &str, progress: f64) -> Result<(), String> {
+        let progress = progress.clamp(0.0, 1.0);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET progress = ?2 WHERE id = ?1",
+            (book_id, progress),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
     /// 把散图文件夹的首张图复制进封面缓存目录并回写记录，返回缓存绝对路径。
     /// 源图保持不动；扩展名不在白名单时回退为 png。
     pub fn cache_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {

@@ -4,6 +4,8 @@ import type { BookMeta } from "../types/book";
 
 interface FolderStageProps {
   book: BookMeta;
+  /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
+  onProgress?: (bookId: string, progress: number) => void;
 }
 
 function mimeByPath(path: string): string {
@@ -24,12 +26,14 @@ function mimeByPath(path: string): string {
   }
 }
 
-export function FolderStage({ book }: FolderStageProps) {
+export function FolderStage({ book, onProgress }: FolderStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urlCache = useRef(new Map<string, string>());
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
 
   // 加载目录图片清单
   useEffect(() => {
@@ -78,6 +82,12 @@ export function FolderStage({ book }: FolderStageProps) {
       cache.clear();
     };
   }, []);
+
+  // 页码变化时回写阅读进度（当前页 / 总页数）
+  useEffect(() => {
+    if (images.length === 0) return;
+    onProgressRef.current?.(book.id, (index + 1) / images.length);
+  }, [images.length, index, book.id]);
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));

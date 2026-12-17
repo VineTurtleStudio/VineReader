@@ -82,6 +82,17 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
                 <div className="shelf-author">
                   {book.author || book.format.toUpperCase()}
                 </div>
+                {book.progress > 0 && (
+                  <div
+                    className="shelf-progress"
+                    aria-label={`阅读进度 ${Math.round(book.progress * 100)}%`}
+                  >
+                    <div
+                      className="shelf-progress-bar"
+                      style={{ width: `${Math.round(book.progress * 100)}%` }}
+                    />
+                  </div>
+                )}
               </button>
             );
           })

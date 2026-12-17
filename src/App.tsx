@@ -35,6 +35,13 @@ export default function App() {
     setCurrentBook((prev) => (prev && prev.id === bookId ? { ...prev, coverPath } : prev));
   }, []);
 
+  // 阅读进度回写本地书库（不回写源文件），同步更新书架展示。
+  const handleProgress = useCallback((bookId: string, progress: number) => {
+    void call("update_progress", { bookId, progress }).catch(() => {});
+    setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, progress } : b)));
+    setCurrentBook((prev) => (prev && prev.id === bookId ? { ...prev, progress } : prev));
+  }, []);
+
   const backToShelf = () => setView("shelf");
 
   return (
@@ -43,7 +50,12 @@ export default function App() {
       {view === "shelf" ? (
         <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
       ) : (
-        <ReaderPage book={currentBook} onBack={backToShelf} onCoverSaved={handleCoverSaved} />
+        <ReaderPage
+          book={currentBook}
+          onBack={backToShelf}
+          onCoverSaved={handleCoverSaved}
+          onProgress={handleProgress}
+        />
       )}
     </div>
   );

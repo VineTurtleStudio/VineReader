@@ -7,9 +7,10 @@ interface ReaderPageProps {
   book: BookMeta | null;
   onBack: () => void;
   onCoverSaved?: (bookId: string, coverPath: string) => void;
+  onProgress?: (bookId: string, progress: number) => void;
 }
 
-export function ReaderPage({ book, onBack, onCoverSaved }: ReaderPageProps) {
+export function ReaderPage({ book, onBack, onCoverSaved, onProgress }: ReaderPageProps) {
   if (!book) {
     return (
       <main className="page reader-page">
@@ -27,11 +28,11 @@ export function ReaderPage({ book, onBack, onCoverSaved }: ReaderPageProps) {
         <span className="reader-title">{book.title}</span>
       </div>
       {book.format === "pdf" ? (
-        <PdfStage book={book} onCoverSaved={onCoverSaved} />
+        <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={onProgress} />
       ) : book.format === "folder" ? (
-        <FolderStage book={book} />
+        <FolderStage book={book} onProgress={onProgress} />
       ) : (
-        <FoliateStage book={book} onCoverSaved={onCoverSaved} />
+        <FoliateStage book={book} onCoverSaved={onCoverSaved} onProgress={onProgress} />
       )}
     </main>
   );

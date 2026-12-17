@@ -10,14 +10,18 @@ interface PdfStageProps {
   book: BookMeta;
   /** 首页封面提取并缓存成功后回调，便于回书架刷新封面。 */
   onCoverSaved?: (bookId: string, coverPath: string) => void;
+  /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
+  onProgress?: (bookId: string, progress: number) => void;
 }
 
-export function PdfStage({ book, onCoverSaved }: PdfStageProps) {
+export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
   const coverSavedRef = useRef(false);
   const onCoverRef = useRef(onCoverSaved);
   onCoverRef.current = onCoverSaved;
+  const onProgressRef = useRef(onProgress);
+  onProgressRef.current = onProgress;
   const [numPages, setNumPages] = useState(0);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -84,6 +88,12 @@ export function PdfStage({ book, onCoverSaved }: PdfStageProps) {
         }, "image/png");
       }
     })().catch(() => {});
+  }, [numPages, index, book.id]);
+
+  // 页码变化时回写阅读进度（当前页 / 总页数）
+  useEffect(() => {
+    if (!numPages) return;
+    onProgressRef.current?.(book.id, (index + 1) / numPages);
   }, [numPages, index, book.id]);
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));

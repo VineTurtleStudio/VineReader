@@ -91,6 +91,16 @@ fn save_cover(
     Ok(abs)
 }
 
+/// 回写阅读进度（0–1）；仅存本地书库，不改动源文件。
+#[tauri::command]
+fn update_progress(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    progress: f64,
+) -> Result<(), String> {
+    state.set_progress(&book_id, progress)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -111,7 +121,8 @@ pub fn run() {
             list_books,
             read_file_bytes,
             list_directory_images,
-            save_cover
+            save_cover,
+            update_progress
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
