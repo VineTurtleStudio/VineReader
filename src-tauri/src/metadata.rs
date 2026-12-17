@@ -6,6 +6,8 @@
 //! - 封面下载后存入本地缓存，后续展示不依赖网络；
 //! - 不接入商业书目与豆瓣（无官方开放 API）。
 
+use std::time::Duration;
+
 use serde::Serialize;
 use serde_json::Value;
 
@@ -37,10 +39,18 @@ fn encode_query(raw: &str) -> String {
 
 const USER_AGENT: &str = "VineReader/0.1 (local ebook reader; contact: VineTurtleStudio)";
 
+/// 联网请求的全局超时：离线或慢网时不长期挂起，超时按失败处理。
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 fn build_get(
     url: &str,
 ) -> Result<ureq::http::Response<ureq::Body>, String> {
-    ureq::get(url)
+    let config = ureq::Agent::config_builder()
+        .timeout_global(Some(REQUEST_TIMEOUT))
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+    agent
+        .get(url)
         .header("User-Agent", USER_AGENT)
         .call()
         .map_err(|e| e.to_string())
