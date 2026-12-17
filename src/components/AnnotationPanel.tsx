@@ -85,9 +85,27 @@ export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPa
     }
   }, [book.id]);
 
-  const remove = useCallback(
+  // 跳转到批注位置：文字书优先按 CFI 锚点，否则按全书进度比例。
+  const jumpTo = useCallback(
     async (item: Annotation) => {
+      const anchor = anchorOf(item.anchor);
+      const view = viewRef.current;
+      if (!view) return;
       try {
+        if (typeof anchor.loc === "string" && anchor.loc) {
+          await view.goTo(anchor.loc);
+        } else if (typeof anchor.fraction === "number") {
+          await view.goToFraction(anchor.fraction);
+        }
+      } catch {
+        // 锚点随版本失效时忽略，沿用当前位置。
+      }
+    },
+    [viewRef],
+  );
+
+  const remove = useCallback(
+    async (item: Annotation) => {      try {
         await deleteAnnotation(item.id);
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));
@@ -135,6 +153,14 @@ export function AnnotationPanel({ book, currentFraction, viewRef }: AnnotationPa
             <div className="anno-item-head">
               <span className="anno-kind">{KIND_LABEL[item.kind]}</span>
               <span className="anno-loc">{anchorText(item.anchor)}</span>
+              <button
+                type="button"
+                className="anno-remove"
+                aria-label="跳转到批注位置"
+                onClick={() => void jumpTo(item)}
+              >
+                定位
+              </button>
               <button
                 type="button"
                 className="anno-remove"
