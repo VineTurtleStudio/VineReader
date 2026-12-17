@@ -128,8 +128,8 @@ impl DbState {
                 title      = excluded.title,
                 author     = excluded.author,
                 format     = excluded.format,
-                cover_path = excluded.cover_path,
-                file_path  = excluded.file_path
+                file_path  = excluded.file_path,
+                cover_path = COALESCE(excluded.cover_path, books.cover_path)
             "#,
             (
                 &entry.id,
