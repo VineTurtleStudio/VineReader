@@ -186,6 +186,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
           const detail = (e as CustomEvent<{ doc: Document }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
+          // 切换章节后旧选区已失效，清掉残留的浮动条。
+          setSelection(null);
           const handler = () => setSelection(readFoliateSelection(view));
           doc.addEventListener("mouseup", handler);
           docHandlers.push({ doc, handler });
