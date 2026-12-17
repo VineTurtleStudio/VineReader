@@ -55,7 +55,10 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
     let mut entries = library::scan_directory(&path);
     let added_at = now_secs();
     for entry in &mut entries {
-        ingest_entry(&state, entry, added_at)?;
+        // 单条入库失败不阻断其余条目：坏文件 / 权限问题仅跳过并留痕，待诊断排查。
+        if let Err(e) = ingest_entry(&state, entry, added_at) {
+            eprintln!("[VineReader] 入库失败，已跳过：{}", e);
+        }
     }
     state.list_books()
 }
@@ -79,12 +82,16 @@ fn add_paths(
         if p.is_dir() {
             let mut entries = library::scan_directory(&p);
             for entry in &mut entries {
-                ingest_entry(&state, entry, added_at)?;
+                if let Err(e) = ingest_entry(&state, entry, added_at) {
+                    eprintln!("[VineReader] 入库失败，已跳过：{}", e);
+                }
             }
         } else if p.is_file() {
             if let Some(format) = library::detect_format(&p) {
                 let mut entry = library::make_file_entry(&p, format);
-                ingest_entry(&state, &mut entry, added_at)?;
+                if let Err(e) = ingest_entry(&state, &mut entry, added_at) {
+                    eprintln!("[VineReader] 入库失败，已跳过：{}", e);
+                }
             }
         }
     }

@@ -333,6 +333,11 @@ a {
   box-shadow: var(--shadow);
 }
 
+.shelf-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .shelf-cover {
   aspect-ratio: 3 / 4;
   border-radius: 10px;

@@ -327,7 +327,10 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
                 tabIndex={0}
                 onClick={() => onOpenBook(book)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") onOpenBook(book);
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onOpenBook(book);
+                  }
                 }}
               >
                 <div className="shelf-cover">
