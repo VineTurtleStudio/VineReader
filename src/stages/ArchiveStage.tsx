@@ -144,6 +144,24 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
     };
   }, [images, index, book.id, book.filePath, password]);
 
+  // 离屏回收：仅保留当前页 ±1 窗口，超出的 blob URL 与字节缓存释放。
+  useEffect(() => {
+    if (images.length === 0) return;
+    const keep = new Set(
+      [index - 1, index, index + 1].filter((i) => i >= 0 && i < images.length),
+    );
+    const urls = urlCache.current;
+    const bytes = bytesCache.current;
+    for (const [name, url] of Array.from(urls.entries())) {
+      const pos = images.indexOf(name);
+      if (pos < 0 || !keep.has(pos)) {
+        URL.revokeObjectURL(url);
+        urls.delete(name);
+        bytes.delete(name);
+      }
+    }
+  }, [images, index]);
+
   // 离开阶段时释放全部 blob URL。
   useEffect(() => {
     const cache = urlCache.current;
