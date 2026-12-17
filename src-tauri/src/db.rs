@@ -60,6 +60,20 @@ fn new_id() -> String {
     format!("a{}", nanos)
 }
 
+/// 一条导入来源（被扫入的根目录或单独拖入的文件）；设置页据此列出并可单独移除。
+/// 移除来源只清本地库记录与批注，不删除源文件 / 目录。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceEntry {
+    pub id: String,
+    pub path: String,
+    /// `dir`（整目录扫入）或 `file`（单独文件）。
+    pub kind: String,
+    pub added_at: i64,
+    /// 该来源当前归集的书库条目数。
+    pub book_count: usize,
+}
+
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
 pub struct DbState {
     conn: Mutex<Connection>,
@@ -105,7 +119,8 @@ impl DbState {
                 file_path   TEXT NOT NULL,
                 progress    REAL NOT NULL DEFAULT 0,
                 added_at    INTEGER NOT NULL DEFAULT 0,
-                hash        TEXT
+                hash        TEXT,
+                source_id   TEXT
             );
 
             CREATE TABLE IF NOT EXISTS annotations (
@@ -120,9 +135,29 @@ impl DbState {
             );
             CREATE INDEX IF NOT EXISTS idx_anno_book ON annotations(book_id, created_at);
             CREATE INDEX IF NOT EXISTS idx_books_hash ON books(hash);
+
+            CREATE TABLE IF NOT EXISTS sources (
+                id          TEXT PRIMARY KEY,
+                path        TEXT NOT NULL UNIQUE,
+                kind        TEXT NOT NULL,
+                added_at    INTEGER NOT NULL DEFAULT 0
+            );
             "#,
         )
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+        // 旧库补 `source_id` 列（列已存在时跳过，避免 ALTER 报错）。
+        let has_col: bool = conn
+            .prepare("PRAGMA table_info(books)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .any(|c| c.map_or(false, |c| c == "source_id"));
+        if !has_col {
+            conn.execute("ALTER TABLE books ADD COLUMN source_id TEXT", ())
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// 插入或更新一条书库记录；已存在时保留原阅读进度。
@@ -135,6 +170,11 @@ impl DbState {
         fingerprint: Option<&str>,
     ) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let source_id: Option<&str> = if entry.source_id.is_empty() {
+            None
+        } else {
+            Some(&entry.source_id)
+        };
 
         if let Some(fp) = fingerprint {
             let existing = conn
@@ -146,7 +186,7 @@ impl DbState {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if let Some(existing_id) = existing {
-                // 重关联保留用户已填的标题 / 作者与既有封面，仅更新当前路径与格式。
+                // 重关联保留用户已填的标题 / 作者、既有封面与来源，仅更新当前路径与格式。
                 conn.execute(
                     r#"
                     UPDATE books
@@ -169,12 +209,13 @@ impl DbState {
 
         conn.execute(
             r#"
-            INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)
+            INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)
             ON CONFLICT(id) DO UPDATE SET
                 format     = excluded.format,
                 file_path  = excluded.file_path,
-                cover_path = COALESCE(excluded.cover_path, books.cover_path)
+                cover_path = COALESCE(excluded.cover_path, books.cover_path),
+                source_id  = COALESCE(books.source_id, excluded.source_id)
             "#,
             (
                 &entry.id,
@@ -185,6 +226,7 @@ impl DbState {
                 &entry.file_path,
                 added_at,
                 fingerprint,
+                source_id,
             ),
         )
         .map(|_| ())
@@ -278,7 +320,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id
                 FROM books WHERE id = ?1
                 "#,
             )
@@ -295,6 +337,7 @@ impl DbState {
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
                     missing: false,
+                    source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                 })
             })
             .optional()
@@ -321,7 +364,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id
                 FROM books
                 ORDER BY added_at DESC, title ASC
                 "#,
@@ -340,6 +383,7 @@ impl DbState {
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
                     missing: false,
+                    source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -445,6 +489,71 @@ impl DbState {
         conn.execute("DELETE FROM books WHERE id = ?1", (id,))
             .map(|_| ())
             .map_err(|e| e.to_string())
+    }
+
+    /// 登记一条导入来源（目录 / 文件）；路径已存在时复用其来源 ID，返回来源 ID。
+    pub fn upsert_source(&self, path: &str, kind: &str, added_at: i64) -> Result<String, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let existing: Option<String> = conn
+            .query_row("SELECT id FROM sources WHERE path = ?1", [path], |row| row.get(0))
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(id) = existing {
+            return Ok(id);
+        }
+        let id = new_id();
+        conn.execute(
+            "INSERT INTO sources (id, path, kind, added_at) VALUES (?1, ?2, ?3, ?4)",
+            (&id, path, kind, added_at),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(id)
+    }
+
+    /// 列出全部导入来源，并附带各自归集的条目数。
+    pub fn list_sources(&self) -> Result<Vec<SourceEntry>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare(
+                r#"
+                SELECT s.id, s.path, s.kind, s.added_at,
+                       (SELECT COUNT(*) FROM books b WHERE b.source_id = s.id) AS book_count
+                FROM sources s
+                ORDER BY s.added_at ASC
+                "#,
+            )
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok(SourceEntry {
+                    id: row.get(0)?,
+                    path: row.get(1)?,
+                    kind: row.get(2)?,
+                    added_at: row.get(3)?,
+                    book_count: row.get::<_, i64>(4)? as usize,
+                })
+            })
+            .map_err(|e| e.to_string())?;
+        let mut out = Vec::new();
+        for row in rows.flatten() {
+            out.push(row);
+        }
+        Ok(out)
+    }
+
+    /// 移除一条导入来源及其归集的全部条目与批注；源文件 / 目录保持不动。
+    pub fn remove_source(&self, id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM annotations WHERE book_id IN (SELECT id FROM books WHERE source_id = ?1)",
+            (id,),
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM books WHERE source_id = ?1", (id,))
+            .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM sources WHERE id = ?1", (id,))
+            .map_err(|e| e.to_string())?;
+        Ok(())
     }
 
     /// 列出全部批注（备份导出用），按创建时间升序。

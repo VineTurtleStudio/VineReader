@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{Emitter, Manager};
 
-use db::{Annotation, AnnotationInput, DbState, ImportSummary};
+use db::{Annotation, AnnotationInput, DbState, ImportSummary, SourceEntry};
 use library::BookEntry;
 use metadata::OnlineMeta;
 
@@ -51,7 +51,10 @@ fn ingest_entry(
     state: &DbState,
     entry: &mut BookEntry,
     added_at: i64,
+    source_id: &str,
 ) -> Result<(), String> {
+    entry.source_id = source_id.to_string();
+
     // 散图文件夹：把首张图复制进封面缓存目录，书架经 asset 协议读取缓存。
     if entry.format == "folder" {
         let src = library::normalize_path(&entry.file_path);
@@ -94,11 +97,12 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
     if !path.is_dir() {
         return Err("路径不是有效目录".to_string());
     }
-    let mut entries = library::scan_directory(&path);
     let added_at = now_secs();
+    let source_id = state.upsert_source(&path.to_string_lossy(), "dir", added_at)?;
+    let mut entries = library::scan_directory(&path);
     for entry in &mut entries {
         // 单条入库失败不阻断其余条目：坏文件 / 权限问题仅跳过并留痕，待诊断排查。
-        if let Err(e) = ingest_entry(&state, entry, added_at) {
+        if let Err(e) = ingest_entry(&state, entry, added_at, &source_id) {
             eprintln!("[VineReader] 入库失败，已跳过：{}", e);
         }
     }
@@ -121,17 +125,20 @@ fn add_paths(
         if !p.exists() {
             continue;
         }
+        let p_str = p.to_string_lossy().into_owned();
         if p.is_dir() {
+            let source_id = state.upsert_source(&p_str, "dir", added_at)?;
             let mut entries = library::scan_directory(&p);
             for entry in &mut entries {
-                if let Err(e) = ingest_entry(&state, entry, added_at) {
+                if let Err(e) = ingest_entry(&state, entry, added_at, &source_id) {
                     eprintln!("[VineReader] 入库失败，已跳过：{}", e);
                 }
             }
         } else if p.is_file() {
             if let Some(format) = library::detect_format(&p) {
+                let source_id = state.upsert_source(&p_str, "file", added_at)?;
                 let mut entry = library::make_file_entry(&p, format);
-                if let Err(e) = ingest_entry(&state, &mut entry, added_at) {
+                if let Err(e) = ingest_entry(&state, &mut entry, added_at, &source_id) {
                     eprintln!("[VineReader] 入库失败，已跳过：{}", e);
                 }
             }
@@ -264,6 +271,21 @@ fn delete_book(
     book_id: String,
 ) -> Result<(), String> {
     state.delete_book(&book_id)
+}
+
+/// 列出全部导入来源（目录 / 单独文件），附各自归集条目数。
+#[tauri::command]
+fn list_sources(state: tauri::State<'_, DbState>) -> Result<Vec<SourceEntry>, String> {
+    state.list_sources()
+}
+
+/// 移除一条导入来源及其归集的全部条目与批注；源文件 / 目录保持不动。
+#[tauri::command]
+fn remove_source(
+    state: tauri::State<'_, DbState>,
+    source_id: String,
+) -> Result<(), String> {
+    state.remove_source(&source_id)
 }
 
 /// 列出压缩包内按自然排序的图片条目；加密包无口令时返回 NEEDS_PASSWORD。
@@ -476,6 +498,8 @@ pub fn run() {
             export_library,
             import_library,
             add_paths,
+            list_sources,
+            remove_source,
             diagnostic_info,
             export_diagnostic,
             take_pending_open

@@ -129,7 +129,7 @@ export default function App() {
         {view === "shelf" ? (
           <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
         ) : view === "settings" ? (
-          <SettingsPage theme={theme} onThemeChange={applyTheme} />
+          <SettingsPage theme={theme} onThemeChange={applyTheme} onLibraryChanged={refreshBooks} />
         ) : (
           <ReaderPage
             book={currentBook}

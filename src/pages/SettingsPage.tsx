@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
@@ -10,12 +10,16 @@ import {
   setReadLineHeight,
   type ThemeMode,
 } from "../lib/settings";
+import { listSources, removeSource, type SourceEntry } from "../lib/sources";
+import { isTauri } from "../lib/tauri";
 
 interface SettingsPageProps {
   /** 当前主题模式，受控由 App 持有。 */
   theme: ThemeMode;
   /** 切换主题模式。 */
   onThemeChange: (mode: ThemeMode) => void;
+  /** 书库条目被移除后回调，便于回书架刷新。 */
+  onLibraryChanged?: () => void;
 }
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
@@ -26,10 +30,45 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
 ];
 
 /** 统一设置页：收拢主题、文字排版与在线校对开关；偏好写入本地存储。 */
-export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
+export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: SettingsPageProps) {
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const [online, setOnline] = useState(isOnlineMetadataEnabled);
+  const [sources, setSources] = useState<SourceEntry[]>([]);
+  const [sourceError, setSourceError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const refreshSources = async () => {
+    if (!isTauri()) return;
+    try {
+      setSourceError(null);
+      setSources(await listSources());
+    } catch (e) {
+      setSourceError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  useEffect(() => {
+    void refreshSources();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const removeEntry = async (entry: SourceEntry) => {
+    const ok = window.confirm(
+      `从书库移除该${entry.kind === "dir" ? "文件夹" : "文件"}下的全部条目？\n批注将一并清理，源文件 / 目录保留。`,
+    );
+    if (!ok) return;
+    setBusyId(entry.id);
+    try {
+      await removeSource(entry.id);
+      await refreshSources();
+      onLibraryChanged?.();
+    } catch (e) {
+      setSourceError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const pickFont = (px: number) => {
     setFontSize(px);
@@ -121,6 +160,40 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         <p className="settings-hint">
           关闭后不再发起在线请求；所有偏好、批注与封面缓存仅保存在本机。
         </p>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-subtitle">导入来源</h2>
+        <p className="settings-hint">
+          这里列出扫入书库的文件夹与单独文件；移除来源只清本地库记录与批注，不删除源文件。
+        </p>
+        {sourceError && <p className="shelf-error" role="alert">{sourceError}</p>}
+        {!isTauri() ? (
+          <p className="settings-hint">浏览器预览不可管理本地来源，请用桌面端启动。</p>
+        ) : sources.length === 0 ? (
+          <p className="settings-hint">暂无导入来源。</p>
+        ) : (
+          <ul className="source-list" aria-label="导入来源列表">
+            {sources.map((entry) => (
+              <li key={entry.id} className="source-row">
+                <div className="source-info">
+                  <span className="source-path" title={entry.path}>{entry.path}</span>
+                  <span className="source-meta">
+                    {entry.kind === "dir" ? "文件夹" : "文件"} · {entry.bookCount} 本
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="nav-btn"
+                  disabled={busyId === entry.id}
+                  onClick={() => void removeEntry(entry)}
+                >
+                  {busyId === entry.id ? "移除中…" : "移除"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

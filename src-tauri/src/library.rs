@@ -20,6 +20,9 @@ pub struct BookEntry {
     /// 源文件 / 目录当前是否不存在（仅标注，不自动删除）。
     #[serde(default)]
     pub missing: bool,
+    /// 所属导入来源 ID（sources 表）；旧记录为空串表示未归类。
+    #[serde(default)]
+    pub source_id: String,
 }
 
 /// 可作为散图文件夹收录的图片扩展名。
@@ -180,6 +183,7 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
         progress: 0.0,
         added_at: 0,
         missing: false,
+        source_id: String::new(),
     }
 }
 
@@ -201,6 +205,7 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         progress: 0.0,
         added_at: 0,
         missing: false,
+        source_id: String::new(),
     }
 }
 
