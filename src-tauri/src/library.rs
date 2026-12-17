@@ -230,10 +230,14 @@ fn collect_images(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for item in read_dir.flatten() {
         let path = item.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
         if path.is_dir() {
-            collect_images(&path, out);
+            // 与扫描归集一致：跳过点开头的隐藏目录，避免把缩略图目录收进图集。
+            if !is_hidden_dir(name) {
+                collect_images(&path, out);
+            }
         } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-            if is_image_ext(&ext.to_lowercase()) {
+            if !is_ignore_file(name) && is_image_ext(&ext.to_lowercase()) {
                 out.push(path);
             }
         }
