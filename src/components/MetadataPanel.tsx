@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import type { OnlineMeta } from "../types/metadata";
-import { applyMetadata, lookupMetadata } from "../lib/metadata";
+import { applyMetadata, lookupMetadata, saveLocalCover } from "../lib/metadata";
 import { isOnlineMetadataEnabled, setOnlineMetadataEnabled } from "../lib/settings";
 
 interface MetadataPanelProps {
@@ -15,6 +15,28 @@ const SOURCE_LABEL: Record<string, string> = {
   "google-books": "Google Books",
 };
 
+/** 允许的封面图片扩展名；其余按 MIME 推断，无法识别时回退 jpg。 */
+const COVER_EXTS = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "avif"];
+
+function extFromImage(name: string, mime: string): string {
+  const byExt = name.split(".").pop()?.toLowerCase() ?? "";
+  if (COVER_EXTS.includes(byExt)) return byExt === "jpeg" ? "jpg" : byExt;
+  switch (mime) {
+    case "image/png":
+      return "png";
+    case "image/gif":
+      return "gif";
+    case "image/webp":
+      return "webp";
+    case "image/bmp":
+      return "bmp";
+    case "image/avif":
+      return "avif";
+    default:
+      return "jpg";
+  }
+}
+
 export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   const [meta, setMeta] = useState<OnlineMeta | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,6 +46,24 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
   const [manualTitle, setManualTitle] = useState(book.title);
   const [manualAuthor, setManualAuthor] = useState(book.author);
   const [saving, setSaving] = useState(false);
+  const [coverSaving, setCoverSaving] = useState(false);
+  const coverInputRef = useRef<HTMLInputElement>(null);
+
+  // 读取本地选定的图片字节，存入封面缓存并回写书库；不改动源电子书文件。
+  const pickCoverFile = async (file: File) => {
+    setCoverSaving(true);
+    setError(null);
+    try {
+      const buf = new Uint8Array(await file.arrayBuffer());
+      const ext = extFromImage(file.name, file.type);
+      await saveLocalCover(book.id, buf, ext);
+      onApplied(book.id, { title: book.title, author: book.author, coverUrl: null, source: "manual", isbn: null });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCoverSaving(false);
+    }
+  };
 
   // 切换书籍时重置手动编辑表单为当前本地信息。
   useEffect(() => {
@@ -173,6 +213,25 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
           onClick={() => void saveManual()}
         >
           {saving ? "保存中…" : "保存修改"}
+        </button>
+        <input
+          ref={coverInputRef}
+          type="file"
+          accept="image/*"
+          className="visually-hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) void pickCoverFile(file);
+            e.target.value = "";
+          }}
+        />
+        <button
+          type="button"
+          className="nav-btn"
+          disabled={coverSaving}
+          onClick={() => coverInputRef.current?.click()}
+        >
+          {coverSaving ? "封面保存中…" : "选择本地封面"}
         </button>
       </div>
     </aside>

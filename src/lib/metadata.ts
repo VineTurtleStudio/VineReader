@@ -15,3 +15,16 @@ export async function applyMetadata(
 ): Promise<void> {
   return call("apply_metadata", { bookId, title, author, coverUrl });
 }
+
+/** 把本地选定的封面图片字节存入缓存目录并回写书库；不改动源电子书文件。 */
+export async function saveLocalCover(
+  bookId: string,
+  bytes: Uint8Array,
+  ext: string,
+): Promise<string> {
+  return call<string>("save_cover", {
+    bookId,
+    bytes: Array.from(bytes),
+    ext,
+  });
+}
