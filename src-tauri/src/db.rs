@@ -293,10 +293,12 @@ impl DbState {
     }
 
     /// 回填在线校对后的标题 / 作者；保留进度、封面与源文件路径，不回写原文件。
+    /// 标题 trim 后为空则保留原标题，避免空值覆盖；作者允许置空。
     pub fn apply_metadata(&self, id: &str, title: &str, author: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let title = title.trim();
         conn.execute(
-            "UPDATE books SET title = ?2, author = ?3 WHERE id = ?1",
+            "UPDATE books SET title = CASE WHEN ?2 = '' THEN title ELSE ?2 END, author = ?3 WHERE id = ?1",
             (id, title, author),
         )
         .map(|_| ())
