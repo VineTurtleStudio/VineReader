@@ -14,6 +14,7 @@
 | serde / serde_json | 序列化与 IPC 数据结构 | MIT / Apache-2.0 | Rust 生态标准库 |
 | rusqlite | 本地书库与批注持久化（bundled SQLite） | MIT / Apache-2.0 | SQLite 本体为公有领域；编译进二进制 |
 | ureq + rustls | 在线元数据检索的同步 HTTP 客户端（纯 Rust TLS） | MIT / Apache-2.0 | 仅按需单书请求；不内置系统 TLS 依赖 |
+| Rust `sha2` crate | 内容指纹哈希（改名 / 移动后重关联条目） | MIT / Apache-2.0 | RustCrypto 纯 Rust 实现 |
 
 > 构建工具（Vite、TypeScript、@vitejs/plugin-react）仅用于开发期打包，不随应用产物分发。
 

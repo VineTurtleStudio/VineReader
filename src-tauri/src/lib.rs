@@ -1,5 +1,6 @@
 mod archive;
 mod db;
+mod fingerprint;
 mod library;
 mod metadata;
 
@@ -38,7 +39,13 @@ fn scan_directory(state: tauri::State<'_, DbState>, dir: String) -> Result<Vec<B
                 }
             }
         }
-        state.upsert_book(entry, added_at)?;
+        // 内容指纹：改名 / 移动后按指纹重关联，保留进度、封面与批注。
+        let fp = if entry.format == "folder" {
+            fingerprint::folder_fingerprint(&library::normalize_path(&entry.file_path))
+        } else {
+            fingerprint::file_fingerprint(&library::normalize_path(&entry.file_path))
+        };
+        state.upsert_book(entry, added_at, fp.as_deref())?;
     }
     state.list_books()
 }

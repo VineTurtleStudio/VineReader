@@ -118,12 +118,52 @@ impl DbState {
     }
 
     /// 插入或更新一条书库记录；已存在时保留原阅读进度。
-    pub fn upsert_book(&self, entry: &BookEntry, added_at: i64) -> Result<(), String> {
+    /// `fingerprint` 用于改名 / 移动后按内容重关联：命中已有条目时更新路径与标题，
+    /// 保留进度、封面与批注；未命中再按路径主键插入。
+    pub fn upsert_book(
+        &self,
+        entry: &BookEntry,
+        added_at: i64,
+        fingerprint: Option<&str>,
+    ) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+
+        if let Some(fp) = fingerprint {
+            let existing = conn
+                .query_row::<String, _, _>(
+                    "SELECT id FROM books WHERE hash = ?1",
+                    [fp],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| e.to_string())?;
+            if let Some(existing_id) = existing {
+                conn.execute(
+                    r#"
+                    UPDATE books
+                    SET title = ?2, author = ?3, format = ?4, file_path = ?5,
+                        cover_path = COALESCE(cover_path, ?6)
+                    WHERE id = ?1
+                    "#,
+                    (
+                        &existing_id,
+                        &entry.title,
+                        &entry.author,
+                        &entry.format,
+                        &entry.file_path,
+                        &entry.cover_path,
+                    ),
+                )
+                .map(|_| ())
+                .map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+        }
+
         conn.execute(
             r#"
             INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, NULL)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8)
             ON CONFLICT(id) DO UPDATE SET
                 title      = excluded.title,
                 author     = excluded.author,
@@ -139,6 +179,7 @@ impl DbState {
                 &entry.cover_path,
                 &entry.file_path,
                 added_at,
+                fingerprint,
             ),
         )
         .map(|_| ())

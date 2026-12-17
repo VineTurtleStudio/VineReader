@@ -23,6 +23,8 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
 ureq = { version = "3.6.0", features = ["rustls", "json"] }
 tar = "0.4.47"
+# 内容指纹：大小 + 首尾段 SHA-256，用于改名/移动后重关联条目（纯 Rust，MIT/Apache-2.0）。
+sha2 = "0.10"
 # CB7/7z 纯 Rust 解码：裁剪 bzip2/ppmd/zstd/lz4/brotli/deflate 等编解码，仅留 AES-256 口令与 LZMA/LZMA2。
 sevenz-rust2 = { version = "0.28.0", default-features = false, features = ["aes256", "util"] }
 
