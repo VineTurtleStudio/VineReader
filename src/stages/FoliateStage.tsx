@@ -17,6 +17,7 @@ import {
 } from "../lib/reader";
 import { listAnnotations, upsertAnnotation } from "../lib/annotations";
 import type { AnnotationAnchor } from "../types/annotation";
+import type { StageNav } from "../types/view";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "azw3", "azw", "fb2", "cbz"]);
@@ -29,9 +30,11 @@ interface FoliateStageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 文字书 view 句柄就绪 / 释放时回调，便于外部联动移除高亮。 */
   onViewReady?: (view: FoliateViewHandle | null) => void;
+  /** 注册翻页命令，供键盘左右翻页。 */
+  onNavReady?: (nav: StageNav | null) => void;
 }
 
-export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady }: FoliateStageProps) {
+export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady, onNavReady }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +49,8 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady }: Fo
   onProgressRef.current = onProgress;
   const onViewReadyRef = useRef(onViewReady);
   onViewReadyRef.current = onViewReady;
+  const onNavReadyRef = useRef(onNavReady);
+  onNavReadyRef.current = onNavReady;
 
   useEffect(() => {
     let cancelled = false;
@@ -103,6 +108,10 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady }: Fo
         const view = mountFoliateView(container);
         viewRef.current = view;
         onViewReadyRef.current?.(view);
+        onNavReadyRef.current?.({
+          prev: () => viewRef.current?.goLeft(),
+          next: () => viewRef.current?.goRight(),
+        });
 
         relocateHandler = (e: Event) => {
           const detail = (e as CustomEvent<{ fraction?: number }>).detail;
@@ -146,6 +155,7 @@ export function FoliateStage({ book, onCoverSaved, onProgress, onViewReady }: Fo
       if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
       for (const { doc, handler } of docHandlers) doc.removeEventListener("mouseup", handler);
       onViewReadyRef.current?.(null);
+      onNavReadyRef.current?.(null);
       container.replaceChildren();
       viewRef.current = null;
     };

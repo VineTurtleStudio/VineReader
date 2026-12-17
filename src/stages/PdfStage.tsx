@@ -3,6 +3,7 @@ import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { extFromBlob } from "../lib/reader";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import type { StageNav } from "../types/view";
 
 type PdfJs = typeof import("pdfjs-dist");
 
@@ -12,6 +13,8 @@ interface PdfStageProps {
   onCoverSaved?: (bookId: string, coverPath: string) => void;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
   onProgress?: (bookId: string, progress: number) => void;
+  /** 注册翻页命令，供键盘左右翻页。 */
+  onNavReady?: (nav: StageNav | null) => void;
 }
 
 /** 判断 PDF.js 错误是否由口令缺失 / 错误引起。 */
@@ -20,7 +23,7 @@ function isPasswordError(e: unknown): boolean {
   return msg.includes("password") || msg.includes("encrypted") || msg.includes("wrong");
 }
 
-export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
+export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStageProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const docRef = useRef<import("pdfjs-dist").PDFDocumentProxy | null>(null);
   const bytesRef = useRef<Uint8Array | null>(null);
@@ -155,6 +158,15 @@ export function PdfStage({ book, onCoverSaved, onProgress }: PdfStageProps) {
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(numPages - 1, i + 1));
+
+  // 注册翻页命令供键盘左右翻页调用。
+  useEffect(() => {
+    onNavReady?.({
+      prev: () => setIndex((i) => Math.max(0, i - 1)),
+      next: () => setIndex((i) => Math.min(numPages - 1, i + 1)),
+    });
+    return () => onNavReady?.(null);
+  }, [onNavReady, numPages]);
 
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();

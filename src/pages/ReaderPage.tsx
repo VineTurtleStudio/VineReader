@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
+import type { StageNav } from "../types/view";
 import { FoliateStage } from "../stages/FoliateStage";
 import type { FoliateViewHandle } from "../lib/reader";
 import { FolderStage } from "../stages/FolderStage";
@@ -30,6 +31,24 @@ export function ReaderPage({
   const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
   const foliateViewRef = useRef<FoliateViewHandle | null>(null);
+  const navRef = useRef<StageNav | null>(null);
+
+  // 键盘左右翻页；焦点在输入框 / 文本域内时不拦截，避免打断批注输入。
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        navRef.current?.prev();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        navRef.current?.next();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const handleProgress = useCallback(
     (bookId: string, progress: number) => {
@@ -77,14 +96,34 @@ export function ReaderPage({
       <div className="reader-body">
         <div className="reader-stage">
           {book.format === "pdf" ? (
-            <PdfStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+            <PdfStage
+              book={book}
+              onCoverSaved={onCoverSaved}
+              onProgress={handleProgress}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
+            />
           ) : book.format === "folder" ? (
-            <FolderStage book={book} onProgress={handleProgress} />
+            <FolderStage
+              book={book}
+              onProgress={handleProgress}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
+            />
           ) : book.format === "cbz" ||
             book.format === "cbt" ||
             book.format === "cb7" ||
             book.format === "cbr" ? (
-            <ArchiveStage book={book} onCoverSaved={onCoverSaved} onProgress={handleProgress} />
+            <ArchiveStage
+              book={book}
+              onCoverSaved={onCoverSaved}
+              onProgress={handleProgress}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
+            />
           ) : book.format === "txt" ? (
             <TxtStage book={book} onProgress={handleProgress} />
           ) : (
@@ -92,6 +131,9 @@ export function ReaderPage({
               book={book}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
               onViewReady={(v) => {
                 foliateViewRef.current = v;
               }}

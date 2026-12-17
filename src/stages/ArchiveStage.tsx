@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { downsampleBlob } from "../lib/imageDownsample";
+import type { StageNav } from "../types/view";
 
 interface ArchiveStageProps {
   book: BookMeta;
@@ -9,6 +10,8 @@ interface ArchiveStageProps {
   onCoverSaved?: (bookId: string, coverPath: string) => void;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
   onProgress?: (bookId: string, progress: number) => void;
+  /** 注册翻页命令，供键盘左右翻页。 */
+  onNavReady?: (nav: StageNav | null) => void;
 }
 
 const NEEDS_PASSWORD = "NEEDS_PASSWORD";
@@ -39,7 +42,7 @@ function extOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() || "jpg";
 }
 
-export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStageProps) {
+export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: ArchiveStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -213,6 +216,15 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+
+  // 注册翻页命令供键盘左右翻页调用。
+  useEffect(() => {
+    onNavReady?.({
+      prev: () => setIndex((i) => Math.max(0, i - 1)),
+      next: () => setIndex((i) => Math.min(images.length - 1, i + 1)),
+    });
+    return () => onNavReady?.(null);
+  }, [onNavReady, images.length]);
 
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();

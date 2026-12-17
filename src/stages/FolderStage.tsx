@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/tauri";
 import type { BookMeta } from "../types/book";
 import { downsampleBlob } from "../lib/imageDownsample";
+import type { StageNav } from "../types/view";
 
 interface FolderStageProps {
   book: BookMeta;
   /** 阅读进度（0–1）变化时回调，便于回写本地书库。 */
   onProgress?: (bookId: string, progress: number) => void;
+  /** 注册翻页命令，供键盘左右翻页。 */
+  onNavReady?: (nav: StageNav | null) => void;
 }
 
 function mimeByPath(path: string): string {
@@ -27,7 +30,7 @@ function mimeByPath(path: string): string {
   }
 }
 
-export function FolderStage({ book, onProgress }: FolderStageProps) {
+export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
@@ -132,6 +135,15 @@ export function FolderStage({ book, onProgress }: FolderStageProps) {
 
   const prev = () => setIndex((i) => Math.max(0, i - 1));
   const next = () => setIndex((i) => Math.min(images.length - 1, i + 1));
+
+  // 注册翻页命令供键盘左右翻页调用。
+  useEffect(() => {
+    onNavReady?.({
+      prev: () => setIndex((i) => Math.max(0, i - 1)),
+      next: () => setIndex((i) => Math.min(images.length - 1, i + 1)),
+    });
+    return () => onNavReady?.(null);
+  }, [onNavReady, images.length]);
 
   return (
     <div className="stage-wrap">
