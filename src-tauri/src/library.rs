@@ -32,10 +32,10 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
         "fb2" => Some("fb2"),
         "txt" => Some("txt"),
         "pdf" => Some("pdf"),
-        "cbz" => Some("cbz"),
-        "cbr" => Some("cbr"),
-        "cb7" => Some("cb7"),
-        "cbt" => Some("cbt"),
+        "cbz" | "zip" => Some("cbz"),
+        "cbr" | "rar" => Some("cbr"),
+        "cb7" | "7z" => Some("cb7"),
+        "cbt" | "tar" | "tgz" => Some("cbt"),
         _ => None,
     }
 }
