@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
+import { downsampleBlob } from "../lib/imageDownsample";
 
 interface ArchiveStageProps {
   book: BookMeta;
@@ -112,7 +113,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
         bytesCache.current.set(name, bytes);
       }
 
-      const blob = new Blob([bytes], { type: mimeByPath(name) });
+      const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
       const url = URL.createObjectURL(blob);
       urlCache.current.set(name, url);
       setBlobUrl(url);
@@ -183,7 +184,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress }: ArchiveStagePro
             bytes = Uint8Array.from(raw);
             bytesCache.current.set(name, bytes);
           }
-          const blob = new Blob([bytes], { type: mimeByPath(name) });
+          const blob = await downsampleBlob(new Blob([bytes], { type: mimeByPath(name) }));
           urlCache.current.set(name, URL.createObjectURL(blob));
         } catch {
           // 预取失败进入该页时再按需加载。

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/tauri";
 import type { BookMeta } from "../types/book";
+import { downsampleBlob } from "../lib/imageDownsample";
 
 interface FolderStageProps {
   book: BookMeta;
@@ -64,7 +65,7 @@ export function FolderStage({ book, onProgress }: FolderStageProps) {
     (async () => {
       const bytes = await call<number[]>("read_file_bytes", { path });
       if (cancelled) return;
-      const blob = new Blob([Uint8Array.from(bytes)], { type: mimeByPath(path) });
+      const blob = await downsampleBlob(new Blob([Uint8Array.from(bytes)], { type: mimeByPath(path) }));
       const url = URL.createObjectURL(blob);
       urlCache.current.set(path, url);
       setBlobUrl(url);
@@ -102,7 +103,7 @@ export function FolderStage({ book, onProgress }: FolderStageProps) {
         try {
           const raw = await call<number[]>("read_file_bytes", { path });
           if (cancelled) return;
-          const blob = new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) });
+          const blob = await downsampleBlob(new Blob([Uint8Array.from(raw)], { type: mimeByPath(path) }));
           urlCache.current.set(path, URL.createObjectURL(blob));
         } catch {
           // 预取失败进入该页时再按需加载。
