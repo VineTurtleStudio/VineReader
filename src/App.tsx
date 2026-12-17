@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { SideBar } from "./components/SideBar";
 import type { View } from "./types/view";
 import { ShelfPage } from "./pages/ShelfPage";
@@ -53,27 +54,51 @@ export default function App() {
     }
   }, []);
 
+  const openBook = useCallback((book: BookMeta) => {
+    setCurrentBook(book);
+    setView("reader");
+  }, []);
+
+  // 外部文件路径入库并打开：启动参数与二次实例唤起共用。
+  const openExternalPath = useCallback(
+    async (path: string) => {
+      try {
+        const added = await addPaths([path]);
+        const target = added.find((b) => b.filePath === path);
+        if (target) openBook(target);
+      } catch {
+        // 入库失败不阻断当前书架。
+      }
+    },
+    [openBook],
+  );
+
   useEffect(() => {
     void (async () => {
       await refreshBooks();
       if (!isTauri()) return;
-      // 双击外部文件 / 命令行传入：先入库，再自动打开对应条目。
       try {
         const pending = await call<string | null>("take_pending_open");
-        if (!pending) return;
-        const added = await addPaths([pending]);
-        const target = added.find((b) => b.filePath === pending);
-        if (target) openBook(target);
+        if (pending) await openExternalPath(pending);
       } catch {
         // 启动参数读取失败不阻断书架。
       }
     })();
-  }, [refreshBooks]);
+  }, [refreshBooks, openExternalPath]);
 
-  const openBook = (book: BookMeta) => {
-    setCurrentBook(book);
-    setView("reader");
-  };
+  // 已在运行时再次唤起：监听后端转发的外部文件路径。
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    listen<string>("open-external", (e) => void openExternalPath(e.payload))
+      .then((u) => {
+        unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [openExternalPath]);
 
   // 封面提取缓存成功后，同步更新书架与当前条目记录。
   const handleCoverSaved = useCallback((bookId: string, coverPath: string) => {

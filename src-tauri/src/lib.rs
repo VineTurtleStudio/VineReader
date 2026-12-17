@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use db::{Annotation, AnnotationInput, DbState, ImportSummary};
 use library::BookEntry;
@@ -408,7 +408,15 @@ fn export_diagnostic(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_single_instance::init(|_app, _args, _cwd| {}))
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            // 已在运行时再次唤起：把外部文件路径经事件转发给前端入库并打开。
+            if let Some(path) = argv
+                .into_iter()
+                .find(|a| !a.starts_with('-') && Path::new(a).exists())
+            {
+                let _ = app.emit("open-external", path);
+            }
+        }))
         .setup(|app| {
             let db_path = app
                 .path()
