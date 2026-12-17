@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import type { OnlineMeta } from "../types/metadata";
 import { applyMetadata, lookupMetadata, saveLocalCover } from "../lib/metadata";
+import { downsampleBlob } from "../lib/imageDownsample";
 import { isOnlineMetadataEnabled, setOnlineMetadataEnabled } from "../lib/settings";
 
 interface MetadataPanelProps {
@@ -54,8 +55,9 @@ export function MetadataPanel({ book, onApplied }: MetadataPanelProps) {
     setCoverSaving(true);
     setError(null);
     try {
-      const buf = new Uint8Array(await file.arrayBuffer());
-      const ext = extFromImage(file.name, file.type);
+      const blob = await downsampleBlob(file);
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const ext = extFromImage(file.name, blob.type);
       await saveLocalCover(book.id, buf, ext);
       onApplied(book.id, { title: book.title, author: book.author, coverUrl: null, source: "manual", isbn: null });
     } catch (e) {
