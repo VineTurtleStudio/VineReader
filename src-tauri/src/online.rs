@@ -244,9 +244,16 @@ pub fn search_gutenberg(query: &str) -> Result<Vec<OnlineBook>, String> {
     Ok(books)
 }
 
-fn validate_host(host: &str) -> Result<(), String> {
+/// 校验主机；`allow_private` 为真时用于用户显式填写的 WebDAV / 局域网网盘地址。
+fn validate_host_opt(host: &str, allow_private: bool) -> Result<(), String> {
     let h = host.trim_matches(|c| c == '[' || c == ']').to_lowercase();
-    if h.is_empty() || h == "localhost" || h.ends_with(".local") || h.ends_with(".localhost") {
+    if h.is_empty() {
+        return Err("链接格式不正确".to_string());
+    }
+    if allow_private {
+        return Ok(());
+    }
+    if h == "localhost" || h.ends_with(".local") || h.ends_with(".localhost") {
         return Err("不支持该链接地址".to_string());
     }
     if let Ok(ip) = h.parse::<std::net::IpAddr>() {
@@ -269,12 +276,11 @@ fn validate_host(host: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// 校验并规范化用户输入的链接：只允许 http/https，拦截本机与内网地址；
-/// 常见的 Google Drive 分享链接转成直接下载地址。
-fn normalize_url(raw: &str) -> Result<String, String> {
+/// 只允许 http/https 并校验主机；`allow_private` 供 WebDAV 使用。
+fn normalize_http_url(raw: &str, allow_private: bool) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err("请输入下载链接".to_string());
+        return Err("请输入链接地址".to_string());
     }
     let uri: ureq::http::Uri = trimmed.parse().map_err(|_| "链接格式不正确".to_string())?;
     let scheme = uri.scheme_str().unwrap_or("").to_lowercase();
@@ -282,15 +288,43 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         return Err("只支持 http 或 https 链接".to_string());
     }
     let host = uri.host().unwrap_or("");
-    validate_host(host)?;
+    validate_host_opt(host, allow_private)?;
+    Ok(trimmed.to_string())
+}
+
+/// 校验并规范化用户输入的链接：只允许 http/https，拦截本机与内网地址；
+/// 常见的 Google Drive / Dropbox / OneDrive 分享链接转成直接下载地址。
+fn normalize_url(raw: &str) -> Result<String, String> {
+    let trimmed = normalize_http_url(raw, false)?;
+    let uri: ureq::http::Uri = trimmed
+        .parse()
+        .map_err(|_| "链接格式不正确".to_string())?;
+    let host = uri.host().unwrap_or("").to_lowercase();
+    let path = uri.path();
     // Google Drive 分享链接：/file/d/<id>/view → uc?export=download&id=<id>
-    if host.eq_ignore_ascii_case("drive.google.com") {
-        let path = uri.path();
+    if host == "drive.google.com" {
         if let Some(rest) = path.strip_prefix("/file/d/") {
             let id = rest.split('/').next().unwrap_or("");
             if !id.is_empty() {
                 return Ok(format!("https://drive.google.com/uc?export=download&id={id}"));
             }
+        }
+    }
+    // Dropbox 分享页：dl=0 → dl=1；缺省时追加 dl=1。
+    if host == "www.dropbox.com" || host == "dropbox.com" {
+        if let Some(idx) = trimmed.find("dl=0") {
+            return Ok(format!("{}dl=1{}", &trimmed[..idx], &trimmed[idx + 4..]));
+        }
+        if !trimmed.contains("dl=1") {
+            let sep = if trimmed.contains('?') { '&' } else { '?' };
+            return Ok(format!("{trimmed}{sep}dl=1"));
+        }
+    }
+    // OneDrive 分享链接：追加 download=1，公开分享通常可直接下载。
+    if host == "1drv.ms" || host.ends_with("onedrive.live.com") || host.ends_with("sharepoint.com") {
+        if !trimmed.contains("download=1") {
+            let sep = if trimmed.contains('?') { '&' } else { '?' };
+            return Ok(format!("{trimmed}{sep}download=1"));
         }
     }
     Ok(trimmed.to_string())
@@ -389,25 +423,48 @@ pub fn download_to_file(
     task_id: &str,
     app: &AppHandle,
 ) -> Result<PathBuf, String> {
-    let url = normalize_url(raw_url)?;
+    download_to_file_ex(raw_url, suggested_name, dest_dir, task_id, app, None, false)
+}
+
+/// 带可选 Authorization 与局域网许可的下载实现（供 WebDAV 复用）。
+pub fn download_to_file_ex(
+    raw_url: &str,
+    suggested_name: Option<&str>,
+    dest_dir: &Path,
+    task_id: &str,
+    app: &AppHandle,
+    auth_header: Option<&str>,
+    allow_private: bool,
+) -> Result<PathBuf, String> {
+    let url = if allow_private {
+        normalize_http_url(raw_url, true)?
+    } else {
+        normalize_url(raw_url)?
+    };
     let config = ureq::Agent::config_builder()
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_body(Some(BODY_TIMEOUT))
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build();
     let agent = ureq::Agent::new_with_config(config);
-    let mut resp = agent
+    let mut req = agent
         .get(&url)
         .header("User-Agent", USER_AGENT)
-        .header("Accept", "*/*")
-        .call()
-        .map_err(map_ureq_error)?;
+        .header("Accept", "*/*");
+    if let Some(auth) = auth_header {
+        req = req.header("Authorization", auth);
+    }
+    let mut resp = req.call().map_err(map_ureq_error)?;
     if !resp.status().is_success() {
-        return Err(format!("下载失败（HTTP {}）", resp.status().as_u16()));
+        let code = resp.status().as_u16();
+        if code == 401 || code == 403 {
+            return Err(format!("服务器拒绝访问（HTTP {code}），请检查账号、密码或分享权限"));
+        }
+        return Err(format!("下载失败（HTTP {code}）"));
     }
     // 重定向后的最终地址再校验一次主机，避免跳转到本机 / 内网。
     if let Some(host) = resp.get_uri().host() {
-        validate_host(host)?;
+        validate_host_opt(host, allow_private)?;
     }
 
     let mime = resp.body().mime_type().unwrap_or("").to_lowercase();
@@ -531,4 +588,285 @@ pub fn download_to_file(
         },
     );
     Ok(final_path)
+}
+
+// ---------------------------------------------------------------------------
+// WebDAV 网盘浏览（坚果云 / Nextcloud / 群晖 / Alist 等）
+// ---------------------------------------------------------------------------
+
+/// WebDAV 目录中的一项（文件或子目录）。
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct WebDavEntry {
+    pub name: String,
+    pub url: String,
+    pub is_dir: bool,
+    pub size: u64,
+    /// 可导入的电子书格式；非电子书文件为 None。
+    pub format: Option<String>,
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
+        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn dav_auth_header(username: &str, password: &str) -> Option<String> {
+    if username.is_empty() && password.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Basic {}",
+        base64_encode(format!("{username}:{password}").as_bytes())
+    ))
+}
+
+fn decode_xml_entities(raw: &str) -> String {
+    raw.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn local_tag_name(tag: &str) -> String {
+    let name = tag.split_whitespace().next().unwrap_or("");
+    name.rsplit(':').next().unwrap_or(name).to_lowercase()
+}
+
+/// 解析 WebDAV PROPFIND 的 multistatus XML，提取每个 response 的 href / 名称 / 大小 / 是否目录。
+fn parse_multistatus(xml: &str, base_url: &str) -> Vec<WebDavEntry> {
+    let uri: ureq::http::Uri = match base_url.parse() {
+        Ok(u) => u,
+        Err(_) => return Vec::new(),
+    };
+    let origin = match (uri.scheme_str(), uri.authority()) {
+        (Some(scheme), Some(auth)) => format!("{scheme}://{auth}"),
+        _ => String::new(),
+    };
+    let mut out: Vec<WebDavEntry> = Vec::new();
+    let mut in_response = false;
+    let mut href = String::new();
+    let mut displayname = String::new();
+    let mut length = 0u64;
+    let mut is_dir = false;
+    let mut current_tag: Option<String> = None;
+    let mut text = String::new();
+
+    let mut i = 0usize;
+    let bytes = xml.as_bytes();
+    while i < bytes.len() {
+        let Some(rel) = xml[i..].find('<') else {
+            break;
+        };
+        let lt = i + rel;
+        // 结束标签前的文本属于上一个打开的元素。
+        if let Some(tag) = current_tag.clone() {
+            let chunk = xml[i..lt].trim();
+            if !chunk.is_empty() {
+                match tag.as_str() {
+                    "href" => href.push_str(&decode_xml_entities(chunk)),
+                    "displayname" => displayname.push_str(&decode_xml_entities(chunk)),
+                    "getcontentlength" => length = chunk.parse::<u64>().unwrap_or(0),
+                    _ => {}
+                }
+            }
+        }
+        let Some(gt_rel) = xml[lt..].find('>') else {
+            break;
+        };
+        let gt = lt + gt_rel;
+        let raw_tag = xml[lt + 1..gt].trim();
+        if raw_tag.starts_with('?') || raw_tag.starts_with('!') {
+            i = gt + 1;
+            continue;
+        }
+        if let Some(close) = raw_tag.strip_prefix('/') {
+            let name = local_tag_name(close);
+            if name == "response" {
+                if in_response && !href.trim().is_empty() {
+                    let raw_href = href.trim().to_string();
+                    let joined = if raw_href.starts_with("http://") || raw_href.starts_with("https://")
+                    {
+                        raw_href.clone()
+                    } else if raw_href.starts_with('/') {
+                        format!("{origin}{raw_href}")
+                    } else {
+                        format!("{}{}", base_url.trim_end_matches('/'), format!("/{raw_href}"))
+                    };
+                    let is_self = trimmed_eq_url(&joined, base_url);
+                    if !is_self {
+                        let decoded_href = percent_decode(&raw_href);
+                        let fallback = decoded_href
+                            .trim_end_matches('/')
+                            .rsplit('/')
+                            .next()
+                            .unwrap_or("")
+                            .to_string();
+                        let name = if displayname.trim().is_empty() {
+                            fallback
+                        } else {
+                            displayname.trim().to_string()
+                        };
+                        let format = if is_dir { None } else { ext_from_name(&name) };
+                        // 电子书条目才保留展示；图片、说明等杂项照常列出但前端只对可导入项给操作。
+                        let entry = WebDavEntry {
+                            name: if name.is_empty() {
+                                "未命名".to_string()
+                            } else {
+                                name
+                            },
+                            url: joined,
+                            is_dir,
+                            size: length,
+                            format,
+                        };
+                        if entry.is_dir || entry.format.is_some() {
+                            out.push(entry);
+                        }
+                    }
+                }
+                in_response = false;
+                href.clear();
+                displayname.clear();
+                length = 0;
+                is_dir = false;
+            } else if name == "collection" {
+                is_dir = true;
+            }
+            current_tag = None;
+            text.clear();
+        } else {
+            let self_closing = raw_tag.ends_with('/');
+            let name = local_tag_name(raw_tag.trim_end_matches('/'));
+            if name == "response" {
+                in_response = true;
+                href.clear();
+                displayname.clear();
+                length = 0;
+                is_dir = false;
+            } else if name == "collection" && in_response {
+                is_dir = true;
+            }
+            if self_closing {
+                current_tag = None;
+            } else {
+                current_tag = Some(name);
+            }
+            text.clear();
+        }
+        i = gt + 1;
+    }
+
+    out.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    out
+}
+
+fn trimmed_eq_url(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        percent_decode(s)
+            .trim_end_matches('/')
+            .to_lowercase()
+    };
+    norm(a) == norm(b)
+}
+
+/// 规范化 WebDAV 服务器地址：只允许 http/https（局域网地址可用），自动补尾部斜杠。
+fn normalize_dav_server(server: &str) -> Result<String, String> {
+    let s = server.trim();
+    if s.is_empty() {
+        return Err("请输入 WebDAV 地址".to_string());
+    }
+    let url = normalize_http_url(s, true)?;
+    Ok(if url.ends_with('/') {
+        url
+    } else {
+        format!("{url}/")
+    })
+}
+
+/// 列出 WebDAV 某个目录下的子目录与电子书文件。
+/// `current_url` 为空时从服务器地址开始；传入条目 url 即可逐层进入子目录。
+pub fn webdav_list(
+    server: &str,
+    username: &str,
+    password: &str,
+    current_url: Option<&str>,
+) -> Result<Vec<WebDavEntry>, String> {
+    let base = match current_url.filter(|u| !u.trim().is_empty()) {
+        Some(u) => normalize_http_url(u, true)?,
+        None => normalize_dav_server(server)?,
+    };
+    let config = ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_body(Some(BODY_TIMEOUT))
+        .timeout_global(Some(Duration::from_secs(60)))
+        // PROPFIND 属于 WebDAV 扩展方法，需显式放开 ureq 的标准方法限制。
+        .allow_non_standard_methods(true)
+        .build();
+    let agent = ureq::Agent::new_with_config(config);
+    let auth = dav_auth_header(username.trim(), password);
+    let body = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:"><d:prop><d:displayname/><d:resourcetype/><d:getcontentlength/></d:prop></d:propfind>"#;
+    let mut builder = ureq::http::Request::builder()
+        .method("PROPFIND")
+        .uri(&base)
+        .header("User-Agent", USER_AGENT)
+        .header("Depth", "1")
+        .header("Content-Type", "application/xml; charset=utf-8");
+    if let Some(a) = auth.as_deref() {
+        builder = builder.header("Authorization", a);
+    }
+    let req = builder
+        .body(body)
+        .map_err(|e| format!("构造 WebDAV 请求失败：{e}"))?;
+    let mut resp = agent.run(req).map_err(|e| match e {
+        ureq::Error::StatusCode(code) => {
+            if code == 401 {
+                "登录被拒绝（HTTP 401），请检查账号和密码；坚果云等需要使用应用密码".to_string()
+            } else if code == 404 {
+                "WebDAV 地址或目录不存在（HTTP 404）".to_string()
+            } else {
+                format!("WebDAV 请求失败（HTTP {code}）")
+            }
+        }
+        other => map_ureq_error(other),
+    })?;
+    if resp.status().as_u16() != 207 && !resp.status().is_success() {
+        return Err(format!("WebDAV 返回异常状态（HTTP {}）", resp.status().as_u16()));
+    }
+    let xml = resp
+        .body_mut()
+        .with_config()
+        .limit(8 * 1024 * 1024)
+        .read_to_string()
+        .map_err(|e| format!("读取 WebDAV 目录失败：{e}"))?;
+    Ok(parse_multistatus(&xml, &base))
+}
+
+/// 为 WebDAV 文件下载构造 Authorization 头（供 lib.rs 调用）。
+pub fn dav_auth(username: &str, password: &str) -> Option<String> {
+    dav_auth_header(username.trim(), password)
 }

@@ -288,15 +288,27 @@ async fn list_books(state: tauri::State<'_, DbState>) -> Result<Vec<BookEntry>, 
 }
 
 /// 校验路径已入库且不含穿越组件；未登记路径（或已登记散图目录之外的文件）拒绝访问。
-fn ensure_tracked(state: &tauri::State<'_, DbState>, raw: &str) -> Result<(), String> {
+/// 在线阅读缓存目录内的文件同样放行。
+fn ensure_tracked(
+    app: &tauri::AppHandle,
+    state: &tauri::State<'_, DbState>,
+    raw: &str,
+) -> Result<(), String> {
     if library::path_traverses(raw) {
         return Err("无效的文件路径".to_string());
     }
     let tracked = state.path_is_tracked(raw)? || state.path_under_tracked_dir(raw)?;
-    if !tracked {
-        return Err("该文件不在书库中，无法读取".to_string());
+    if tracked {
+        return Ok(());
     }
-    Ok(())
+    if let Ok(cache) = app.path().app_cache_dir() {
+        let dir = cache.join("online-cache");
+        let p = library::normalize_path(raw);
+        if p.exists() && library::within_dir(&dir, &p) {
+            return Ok(());
+        }
+    }
+    Err("该文件不在书库中，无法读取".to_string())
 }
 
 /// 直读整本电子书（PDF / EPUB / MOBI 等）的字节上限：超过则明确报错，避免超大文件
@@ -307,10 +319,11 @@ const BOOK_FILE_MAX_BYTES: u64 = 300 * 1024 * 1024;
 /// 仅允许读取书库已登记条目；路径经白名单与穿越校验。
 #[tauri::command]
 async fn read_file_bytes(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     path: String,
 ) -> Result<Response, String> {
-    ensure_tracked(&state, &path)?;
+    ensure_tracked(&app, &state, &path)?;
     let p = library::normalize_path(&path);
     if !p.is_file() {
         eprintln!("[read_file_bytes] 不可读：{path}");
@@ -335,10 +348,11 @@ async fn read_file_bytes(
 /// 列出散图文件夹内按自然排序的图片路径，供漫画/图集阶段渲染。
 #[tauri::command]
 fn list_directory_images(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     dir: String,
 ) -> Result<Vec<String>, String> {
-    ensure_tracked(&state, &dir)?;
+    ensure_tracked(&app, &state, &dir)?;
     let p = library::normalize_path(&dir);
     if !p.is_dir() {
         return Err("不是有效的文件夹".to_string());
@@ -372,6 +386,12 @@ fn save_cover(
     let abs = cover_path.to_string_lossy().into_owned();
     state.set_cover(&book_id, &abs)?;
     Ok(abs)
+}
+
+/// 记录某本书最近一次打开 / 阅读时间；用于书架“最近阅读”排序。
+#[tauri::command]
+fn touch_book_read(state: tauri::State<'_, DbState>, book_id: String) -> Result<(), String> {
+    state.mark_read(&book_id)
 }
 
 /// 回写阅读进度（0–1）；仅存本地书库，不改动源文件。
@@ -438,11 +458,12 @@ fn remove_source(
 /// 列出压缩包内按自然排序的图片条目；加密包无口令时返回 NEEDS_PASSWORD。
 #[tauri::command]
 fn list_archive_images(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     path: String,
     password: Option<String>,
 ) -> Result<Vec<String>, String> {
-    ensure_tracked(&state, &path)?;
+    ensure_tracked(&app, &state, &path)?;
     let p = library::normalize_path(&path);
     archive::list_archive_images(&p, password.as_deref()).map_err(|e| {
         eprintln!("[list_archive_images] 失败：{path} -> {e}");
@@ -453,12 +474,13 @@ fn list_archive_images(
 /// 读取压缩包内指定条目字节；加密条目凭口令解密。
 #[tauri::command]
 async fn read_archive_entry(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     path: String,
     name: String,
     password: Option<String>,
 ) -> Result<Response, String> {
-    ensure_tracked(&state, &path)?;
+    ensure_tracked(&app, &state, &path)?;
     if name.contains("..") {
         return Err("压缩包内的条目路径无效".to_string());
     }
@@ -748,6 +770,205 @@ async fn import_online_book(
     Ok(state.get_book(&book_id)?.unwrap_or(entry))
 }
 
+fn downloads_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    app.path()
+        .download_dir()
+        .map(|d| d.join("VineReader"))
+        .or_else(|_| app.path().app_config_dir().map(|d| d.join("downloads")))
+        .map_err(|e| e.to_string())
+}
+
+fn online_cache_dir(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    let dir = app
+        .path()
+        .app_cache_dir()
+        .map_err(|e| e.to_string())?
+        .join("online-cache");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建阅读缓存目录：{e}"))?;
+    Ok(dir)
+}
+
+/// 清理 7 天前的在线阅读缓存，避免缓存目录无限增长；失败不影响本次阅读。
+fn cleanup_online_cache(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let cutoff = std::time::SystemTime::now()
+        .checked_sub(std::time::Duration::from_secs(7 * 24 * 3600))
+        .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if meta.modified().map(|t| t < cutoff).unwrap_or(false) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+/// 把已下载到本地的在线文件入库（与 import_online_book 共用）。
+fn ingest_downloaded_book(
+    state: &DbState,
+    saved: &Path,
+    source_kind: &str,
+) -> Result<BookEntry, String> {
+    let p = library::normalize_path(&saved.to_string_lossy());
+    let format = match library::detect_format(&p) {
+        Some(f) if f != "cbr" => f,
+        _ => {
+            let _ = std::fs::remove_file(&p);
+            return Err("不支持的文件格式".to_string());
+        }
+    };
+    let added_at = now_secs();
+    let source_id = state.upsert_source(&p.to_string_lossy(), source_kind, added_at)?;
+    let mut entry = library::make_file_entry(&p, format);
+    if let Err(e) = ingest_entry(state, &mut entry, added_at, &source_id) {
+        let _ = state.remove_source(&source_id);
+        let _ = std::fs::remove_file(&p);
+        return Err(e);
+    }
+    let book_id = entry.id.clone();
+    Ok(state.get_book(&book_id)?.unwrap_or(entry))
+}
+
+/// 去掉在线阅读缓存文件名的 ` (2)` / ` (3)` 去重后缀。
+fn strip_cache_suffix(title: &str) -> Option<String> {
+    let trimmed = title.trim_end();
+    let inner = trimmed.strip_suffix(')')?;
+    let (head, digits) = inner.rsplit_once(" (")?;
+    if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+        Some(head.trim_end().to_string())
+    } else {
+        None
+    }
+}
+
+/// 把在线阅读缓存文件包装成临时 BookEntry（不写入书库，关闭后可被自动清理）。
+fn ephemeral_online_entry(saved: &Path) -> Result<BookEntry, String> {
+    let p = library::normalize_path(&saved.to_string_lossy());
+    let format = match library::detect_format(&p) {
+        Some(f) if f != "cbr" => f,
+        _ => {
+            let _ = std::fs::remove_file(&p);
+            return Err("不支持的文件格式".to_string());
+        }
+    };
+    let mut entry = library::make_file_entry(&p, format);
+    // 同名缓存文件会带 ` (2)` 去重后缀，显示书名时去掉，保持与原名一致。
+    if let Some(stripped) = strip_cache_suffix(&entry.title) {
+        entry.title = stripped;
+    }
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    entry.id = format!("online-{millis}");
+    entry.source_id = "online".to_string();
+    entry.added_at = now_secs();
+    entry.last_read_at = now_secs();
+    Ok(entry)
+}
+
+/// 在线阅读：把远程电子书下载到本地缓存后直接打开，不加入书架。
+#[tauri::command]
+async fn read_online_book(
+    app: tauri::AppHandle,
+    url: String,
+    filename: Option<String>,
+    task_id: String,
+) -> Result<BookEntry, String> {
+    let cache_dir = online_cache_dir(&app)?;
+    let app_clone = app.clone();
+    let cache_clone = cache_dir.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        cleanup_online_cache(&cache_clone);
+        online::download_to_file(&url, filename.as_deref(), &cache_clone, &task_id, &app_clone)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    ephemeral_online_entry(&saved)
+}
+
+/// 列出 WebDAV 网盘目录（支持坚果云、Nextcloud、群晖、Alist 等）。
+#[tauri::command]
+async fn webdav_list(
+    server: String,
+    username: String,
+    password: String,
+    current_url: Option<String>,
+) -> Result<Vec<online::WebDavEntry>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        online::webdav_list(&server, &username, &password, current_url.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// 从 WebDAV 下载电子书到下载目录并入库。
+#[tauri::command]
+async fn import_webdav_book(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DbState>,
+    url: String,
+    username: String,
+    password: String,
+    filename: Option<String>,
+    task_id: String,
+) -> Result<BookEntry, String> {
+    let dest_dir = downloads_dir(&app)?;
+    let app_clone = app.clone();
+    let auth = online::dav_auth(&username, &password);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        online::download_to_file_ex(
+            &url,
+            filename.as_deref(),
+            &dest_dir,
+            &task_id,
+            &app_clone,
+            auth.as_deref(),
+            true,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    ingest_downloaded_book(&state, &saved, "online")
+}
+
+/// 从 WebDAV 在线阅读：下载到缓存后直接打开，不加入书架。
+#[tauri::command]
+async fn read_webdav_book(
+    app: tauri::AppHandle,
+    url: String,
+    username: String,
+    password: String,
+    filename: Option<String>,
+    task_id: String,
+) -> Result<BookEntry, String> {
+    let cache_dir = online_cache_dir(&app)?;
+    let app_clone = app.clone();
+    let cache_clone = cache_dir.clone();
+    let auth = online::dav_auth(&username, &password);
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        cleanup_online_cache(&cache_clone);
+        online::download_to_file_ex(
+            &url,
+            filename.as_deref(),
+            &cache_clone,
+            &task_id,
+            &app_clone,
+            auth.as_deref(),
+            true,
+        )
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    ephemeral_online_entry(&saved)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -779,6 +1000,7 @@ pub fn run() {
             list_directory_images,
             save_cover,
             update_progress,
+            touch_book_read,
             list_annotations,
             upsert_annotation,
             delete_annotation,
@@ -799,7 +1021,11 @@ pub fn run() {
             record_open_failure,
             take_pending_open,
             search_gutenberg,
-            import_online_book
+            import_online_book,
+            read_online_book,
+            webdav_list,
+            import_webdav_book,
+            read_webdav_book
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

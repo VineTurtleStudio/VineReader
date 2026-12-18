@@ -17,6 +17,9 @@ pub struct BookEntry {
     pub file_path: String,
     pub progress: f64,
     pub added_at: i64,
+    /// 最近一次打开 / 阅读时间（秒）；0 表示从未阅读。
+    #[serde(default)]
+    pub last_read_at: i64,
     /// 源文件 / 目录当前是否不存在（仅标注，不自动删除）。
     #[serde(default)]
     pub missing: bool,
@@ -225,6 +228,7 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
         file_path,
         progress: 0.0,
         added_at: 0,
+        last_read_at: 0,
         missing: false,
         source_id: String::new(),
         embedded_meta: None,
@@ -253,6 +257,7 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         file_path,
         progress: 0.0,
         added_at: 0,
+        last_read_at: 0,
         missing: false,
         source_id: String::new(),
         embedded_meta: None,

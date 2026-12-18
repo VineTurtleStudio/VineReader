@@ -1874,6 +1874,120 @@ a {
   margin-top: 10px;
 }
 
+.online-dialog {
+  width: min(720px, 100%);
+  overflow-y: auto;
+}
+
+.online-link-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.online-link-form .online-link-actions .btn {
+  align-self: auto;
+}
+
+.online-dav-auth {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.dav-browser {
+  margin-top: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.dav-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.dav-crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.dav-crumb-sep {
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.dav-crumb-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  padding: 3px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.dav-crumb-btn:hover:not(:disabled) {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.dav-crumb-btn:disabled {
+  color: var(--text);
+  font-weight: 600;
+  cursor: default;
+}
+
+.dav-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.dav-item {
+  padding: 8px 12px;
+}
+
+.dav-icon {
+  flex-shrink: 0;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.dav-folder {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 4px 0;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dav-folder:hover:not(:disabled) {
+  color: var(--accent-strong);
+}
+
+@media (max-width: 640px) {
+  .online-dav-auth {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---- 本地导入进度 ---- */
 .import-progress {
   display: flex;

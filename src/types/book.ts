@@ -25,6 +25,8 @@ export interface BookMeta {
   /** 阅读进度 0–1。 */
   progress: number;
   addedAt: number;
+  /** 最近一次打开 / 阅读时间（秒）；0 表示从未阅读。 */
+  lastReadAt?: number;
   /** 所属导入来源 ID；空串表示未归类。 */
   sourceId: string;
   /** 源文件 / 目录当前是否不存在（仅标注，不自动删除）。 */

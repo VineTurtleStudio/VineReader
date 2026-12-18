@@ -445,6 +445,20 @@ impl DbState {
             conn.execute("ALTER TABLE books ADD COLUMN meta_json TEXT", ())
                 .map_err(|e| e.to_string())?;
         }
+        // 旧库补 `last_read_at` 列（最近阅读时间，秒）；0 表示从未阅读。
+        let has_last_read: bool = conn
+            .prepare("PRAGMA table_info(books)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .any(|c| c.map_or(false, |c| c == "last_read_at"));
+        if !has_last_read {
+            conn.execute(
+                "ALTER TABLE books ADD COLUMN last_read_at INTEGER NOT NULL DEFAULT 0",
+                (),
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
@@ -505,9 +519,21 @@ impl DbState {
             0.0
         };
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let now = now_secs();
         conn.execute(
-            "UPDATE books SET progress = ?2 WHERE id = ?1",
-            (book_id, progress),
+            "UPDATE books SET progress = ?2, last_read_at = ?3 WHERE id = ?1",
+            (book_id, progress, now),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
+    /// 记录某本书最近一次打开 / 阅读时间；仅改本地库，不动源文件。
+    pub fn mark_read(&self, book_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET last_read_at = ?2 WHERE id = ?1",
+            (book_id, now_secs()),
         )
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -576,7 +602,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at
                 FROM books WHERE id = ?1
                 "#,
             )
@@ -592,6 +618,7 @@ impl DbState {
                     file_path: row.get(5)?,
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
+                    last_read_at: row.get::<_, i64>(10).unwrap_or(0),
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                     embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),
@@ -651,7 +678,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at
                 FROM books
                 ORDER BY added_at DESC, title ASC
                 "#,
@@ -669,6 +696,7 @@ impl DbState {
                     file_path: row.get(5)?,
                     progress: row.get(6)?,
                     added_at: row.get(7)?,
+                    last_read_at: row.get::<_, i64>(10).unwrap_or(0),
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                     embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),

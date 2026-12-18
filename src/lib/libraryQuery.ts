@@ -29,7 +29,7 @@ export const GROUP_OPTIONS: Array<{ value: FormatGroup; label: string }> = [
 ];
 
 export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: "recent", label: "最近添加" },
+  { value: "recent", label: "最近阅读" },
   { value: "title", label: "按标题" },
   { value: "author", label: "按作者" },
   { value: "progress", label: "阅读进度" },
@@ -86,6 +86,14 @@ export function filterAndSort(books: BookMeta[], query: ShelfQuery): BookMeta[] 
     case "recent":
     default:
       sorted.sort((a, b) => {
+        // 读过的书按最近阅读时间置顶；从未读过的按入库时间排在后面。
+        const aRead = a.lastReadAt ?? 0;
+        const bRead = b.lastReadAt ?? 0;
+        if (aRead !== bRead) return bRead - aRead;
+        if (aRead > 0 || bRead > 0) {
+          // 两边都有阅读时间但相同，保持标题次序。
+          return compareTitle(a, b);
+        }
         const cmp = b.addedAt - a.addedAt;
         return cmp !== 0 ? cmp : compareTitle(a, b);
       });

@@ -90,7 +90,18 @@ export default function App() {
   }, []);
 
   const openBook = useCallback((book: BookMeta) => {
-    setCurrentBook(book);
+    const now = Math.floor(Date.now() / 1000);
+    // 打开即记为最近阅读：本地先更新，书架返回时立刻按新顺序呈现；在线临时书不写库。
+    if (!book.id.startsWith("online-")) {
+      void call("touch_book_read", { bookId: book.id }).catch(() => {});
+      const stamped = { ...book, lastReadAt: now };
+      setBooks((prev) =>
+        prev.map((b) => (b.id === book.id ? { ...b, lastReadAt: now } : b)),
+      );
+      setCurrentBook(stamped);
+    } else {
+      setCurrentBook(book);
+    }
     setView("reader");
   }, []);
 
@@ -151,9 +162,16 @@ export default function App() {
 
   // 阅读进度回写本地书库（不回写源文件），同步更新书架展示。
   const handleProgress = useCallback((bookId: string, progress: number) => {
-    void call("update_progress", { bookId, progress }).catch(() => {});
-    setBooks((prev) => prev.map((b) => (b.id === bookId ? { ...b, progress } : b)));
-    setCurrentBook((prev) => (prev && prev.id === bookId ? { ...prev, progress } : prev));
+    if (!bookId.startsWith("online-")) {
+      void call("update_progress", { bookId, progress }).catch(() => {});
+    }
+    const now = Math.floor(Date.now() / 1000);
+    setBooks((prev) =>
+      prev.map((b) => (b.id === bookId ? { ...b, progress, lastReadAt: now } : b)),
+    );
+    setCurrentBook((prev) =>
+      prev && prev.id === bookId ? { ...prev, progress, lastReadAt: now } : prev,
+    );
   }, []);
 
   const backToShelf = () => setView("shelf");
@@ -162,11 +180,22 @@ export default function App() {
     <div className="app-shell">
       <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} theme={theme} onToggleTheme={cycleTheme} />
       <main className="main-area">
-        {view === "shelf" ? (
-          <ShelfPage books={books} onOpenBook={openBook} onRefresh={refreshBooks} />
-        ) : view === "settings" ? (
+        {/* 书架常驻挂载：切到阅读器 / 设置时仅隐藏，保留滚动位置、分批数量与筛选条件。 */}
+        <div
+          className="view-host"
+          style={{ display: view === "shelf" ? "contents" : "none" }}
+        >
+          <ShelfPage
+            books={books}
+            active={view === "shelf"}
+            onOpenBook={openBook}
+            onReadOnline={openBook}
+            onRefresh={refreshBooks}
+          />
+        </div>
+        {view === "settings" ? (
           <SettingsPage theme={theme} onThemeChange={applyTheme} onLibraryChanged={refreshBooks} />
-        ) : (
+        ) : view === "reader" ? (
           <ReaderPage
             book={currentBook}
             onBack={backToShelf}
@@ -176,7 +205,7 @@ export default function App() {
             onBookUpdated={handleBookUpdated}
             theme={theme}
           />
-        )}
+        ) : null}
       </main>
     </div>
   );

@@ -19,7 +19,11 @@ import { OnlineImportDialog } from "../components/OnlineImportDialog";
 
 interface ShelfPageProps {
   books: BookMeta[];
+  /** 当前是否显示；从阅读器返回时用于恢复离开前的滚动位置。 */
+  active?: boolean;
   onOpenBook: (book: BookMeta) => void;
+  /** 在线阅读远程书籍（不加入书架）。 */
+  onReadOnline: (book: BookMeta) => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -134,7 +138,13 @@ function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
   );
 }
 
-export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
+export function ShelfPage({
+  books,
+  active = true,
+  onOpenBook,
+  onReadOnline,
+  onRefresh,
+}: ShelfPageProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
@@ -151,6 +161,8 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [onlineOpen, setOnlineOpen] = useState(false);
   const pageRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  /** 离开书架前的滚动位置；书架隐藏期间 DOM 滚动值可能被重置，返回时按此恢复。 */
+  const savedScrollRef = useRef(0);
   /** 导入进行中标记（ref 供原生拖放回调读取最新值，避免闭包过期）。 */
   const busyRef = useRef(false);
   const booksRef = useRef(books);
@@ -187,6 +199,19 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   useEffect(() => {
     setLimit(PAGE_SIZE);
   }, [keyword, group, sort]);
+
+  // 返回书架时恢复离开前的滚动位置；等当前批次渲染完成后再设置，避免高度不足被截断。
+  useEffect(() => {
+    if (!active) return;
+    const el = pageRef.current;
+    if (!el) return;
+    const target = savedScrollRef.current;
+    if (target <= 0) return;
+    const raf = requestAnimationFrame(() => {
+      if (pageRef.current) pageRef.current.scrollTop = target;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [active]);
 
   // 滚动接近末尾时追加下一批卡片，避免大书库一次性挂载全部 DOM。
   useEffect(() => {
@@ -378,6 +403,9 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     <main
       ref={pageRef}
       className={`page shelf-page${dragging ? " is-dragging" : ""}`}
+      onScroll={(e) => {
+        if (active) savedScrollRef.current = e.currentTarget.scrollTop;
+      }}
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => e.preventDefault()}
     >
@@ -544,6 +572,10 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
             setError(null);
             setNotice(`已导入《${book.title}》`);
             void onRefresh();
+          }}
+          onReadOnline={(book) => {
+            setOnlineOpen(false);
+            onReadOnline(book);
           }}
         />
       )}
