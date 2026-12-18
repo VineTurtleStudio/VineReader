@@ -340,7 +340,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
                 <div className="source-info">
                   <span className="source-path" title={entry.path}>{entry.path}</span>
                   <span className="source-meta">
-                    {entry.kind === "dir" ? "文件夹" : "文件"} · {entry.bookCount} 本
+                    {entry.kind === "dir" ? "文件夹" : entry.kind === "online" ? "在线导入" : "文件"} · {entry.bookCount} 本
                   </span>
                 </div>
                 <button

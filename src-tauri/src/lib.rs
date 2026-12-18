@@ -3,6 +3,7 @@ mod db;
 mod fingerprint;
 mod library;
 mod metadata;
+mod online;
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -533,6 +534,57 @@ fn record_open_failure(
     Ok(())
 }
 
+/// 搜索 Project Gutenberg 公版书目；网络请求放到阻塞线程池，避免卡住界面。
+#[tauri::command]
+async fn search_gutenberg(query: String) -> Result<Vec<online::OnlineBook>, String> {
+    tauri::async_runtime::spawn_blocking(move || online::search_gutenberg(&query))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 按直链下载电子书到用户下载目录 `VineReader/` 并入库；下载过程上报进度事件。
+#[tauri::command]
+async fn import_online_book(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DbState>,
+    url: String,
+    filename: Option<String>,
+    task_id: String,
+) -> Result<BookEntry, String> {
+    let dest_dir = app
+        .path()
+        .download_dir()
+        .map(|d| d.join("VineReader"))
+        .or_else(|_| app.path().app_config_dir().map(|d| d.join("downloads")))
+        .map_err(|e| e.to_string())?;
+    let app_clone = app.clone();
+    let task = task_id.clone();
+    let saved = tauri::async_runtime::spawn_blocking(move || {
+        online::download_to_file(&url, filename.as_deref(), &dest_dir, &task, &app_clone)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+
+    let p = library::normalize_path(&saved.to_string_lossy());
+    let format = match library::detect_format(&p) {
+        Some(f) if f != "cbr" => f,
+        _ => {
+            let _ = std::fs::remove_file(&p);
+            return Err("不支持的文件格式".to_string());
+        }
+    };
+    let added_at = now_secs();
+    let source_id = state.upsert_source(&p.to_string_lossy(), "online", added_at)?;
+    let mut entry = library::make_file_entry(&p, format);
+    if let Err(e) = ingest_entry(&state, &mut entry, added_at, &source_id) {
+        let _ = state.remove_source(&source_id);
+        let _ = std::fs::remove_file(&p);
+        return Err(e);
+    }
+    let book_id = entry.id.clone();
+    Ok(state.get_book(&book_id)?.unwrap_or(entry))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -580,7 +632,9 @@ pub fn run() {
             diagnostic_info,
             export_diagnostic,
             record_open_failure,
-            take_pending_open
+            take_pending_open,
+            search_gutenberg,
+            import_online_book
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

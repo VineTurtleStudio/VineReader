@@ -14,6 +14,7 @@ import {
   type SortKey,
 } from "../lib/libraryQuery";
 import type { BookMeta } from "../types/book";
+import { OnlineImportDialog } from "../components/OnlineImportDialog";
 
 interface ShelfPageProps {
   books: BookMeta[];
@@ -136,6 +137,7 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
+  const [onlineOpen, setOnlineOpen] = useState(false);
   const pageRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
@@ -245,9 +247,11 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     setError(null);
     setNotice(null);
     try {
-      await addPaths(paths);
+      const beforeIds = new Set(books.map((b) => b.id));
+      const list = await addPaths(paths);
+      const added = list.filter((b) => !beforeIds.has(b.id)).length;
       await onRefresh();
-      setNotice(`已导入 ${paths.length} 项`);
+      setNotice(added > 0 ? `已导入 ${added} 本` : "没有新的书籍可导入");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -331,6 +335,13 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           <p className="page-sub">本地书库</p>
         </div>
         <div className="page-head-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setOnlineOpen(true)}
+          >
+            在线导入
+          </button>
           <button
             type="button"
             className="btn btn-primary"
@@ -442,6 +453,16 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
           </>
         )}
       </section>
+      {onlineOpen && (
+        <OnlineImportDialog
+          onClose={() => setOnlineOpen(false)}
+          onImported={(book) => {
+            setError(null);
+            setNotice(`已导入《${book.title}》`);
+            void onRefresh();
+          }}
+        />
+      )}
     </main>
   );
 }

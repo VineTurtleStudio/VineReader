@@ -3,7 +3,8 @@
 //! 数据库文件放在应用配置目录；封面缓存目录与其同级的 `covers/`。
 //! 结构变更走版本迁移，不回写源电子书文件。
 
-use std::path::{Path, PathBuf};
+use std::collections::HashMap;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -90,6 +91,65 @@ pub struct OpenFailure {
     pub at: i64,
 }
 
+/// 路径所属的磁盘根标识（Windows 为前缀 + 根，Unix 为 `/`），用于把补登分组限制在同一磁盘内。
+fn root_key(p: &Path) -> String {
+    p.components()
+        .take_while(|c| matches!(c, Component::Prefix(_) | Component::RootDir))
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("|")
+}
+
+fn is_root_path(p: &Path) -> bool {
+    !p.components()
+        .any(|c| matches!(c, Component::Normal(_)))
+}
+
+/// 求多个目录的最长公共祖先目录。
+fn common_ancestor(dirs: &[PathBuf]) -> Option<PathBuf> {
+    let first = dirs.first()?;
+    let mut comps: Vec<Component> = first.components().collect();
+    for dir in &dirs[1..] {
+        let other: Vec<Component> = dir.components().collect();
+        let mut n = 0;
+        while n < comps.len() && n < other.len() && comps[n] == other[n] {
+            n += 1;
+        }
+        comps.truncate(n);
+    }
+    let mut out = PathBuf::new();
+    for c in comps {
+        out.push(c.as_os_str());
+    }
+    Some(out)
+}
+
+/// 公共祖先落到根目录时的兜底分组：Windows 取盘符下第一层目录，Unix 取前两层。
+fn fallback_group_dir(dir: &Path) -> PathBuf {
+    let max_normals = if cfg!(windows) { 1 } else { 2 };
+    let mut out = PathBuf::new();
+    let mut normals = 0;
+    for c in dir.components() {
+        match c {
+            Component::Prefix(_) | Component::RootDir => out.push(c.as_os_str()),
+            Component::Normal(_) => {
+                if normals < max_normals {
+                    out.push(c.as_os_str());
+                    normals += 1;
+                } else {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    if normals == 0 {
+        dir.to_path_buf()
+    } else {
+        out
+    }
+}
+
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
 pub struct DbState {
     conn: Mutex<Connection>,
@@ -116,7 +176,90 @@ impl DbState {
             open_failures: Mutex::new(Vec::new()),
         };
         state.migrate()?;
+        state.backfill_sources()?;
         Ok(state)
+    }
+
+    /// 旧版书库没有记录导入来源，升级后按路径归并补登来源，避免设置页看不到已导入的文件夹。
+    /// 同一磁盘根下先取各书所在目录的公共祖先（如 D:\Literature\... → D:\Literature）；
+    /// 公共祖先落到根目录时退回到逐层分组（Windows 取第一层目录，Unix 取前两层）。
+    pub fn backfill_sources(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let legacy: Vec<(String, String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT id, file_path, format FROM books WHERE source_id IS NULL OR source_id = ''")
+                .map_err(|e| e.to_string())?;
+            let rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .map_err(|e| e.to_string())?;
+            rows.flatten().collect()
+        };
+        if legacy.is_empty() {
+            return Ok(());
+        }
+
+        let mut by_root: HashMap<String, Vec<(String, PathBuf)>> = HashMap::new();
+        for (id, file_path, format) in legacy {
+            let p = PathBuf::from(&file_path);
+            let dir = if format == "folder" {
+                p.clone()
+            } else {
+                p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone())
+            };
+            by_root.entry(root_key(&dir)).or_default().push((id, dir));
+        }
+
+        for (_, items) in by_root {
+            let dirs: Vec<PathBuf> = items.iter().map(|(_, d)| d.clone()).collect();
+            let common = common_ancestor(&dirs).filter(|p| !is_root_path(p));
+            let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+            match common {
+                Some(dir) => {
+                    let path = dir.to_string_lossy().into_owned();
+                    for (id, _) in &items {
+                        groups.entry(path.clone()).or_default().push(id.clone());
+                    }
+                }
+                None => {
+                    for (id, dir) in &items {
+                        let path = fallback_group_dir(dir).to_string_lossy().into_owned();
+                        groups.entry(path).or_default().push(id.clone());
+                    }
+                }
+            }
+            for (path, ids) in groups {
+                let existing: Option<String> = conn
+                    .query_row("SELECT id FROM sources WHERE path = ?1", [&path], |row| row.get(0))
+                    .optional()
+                    .map_err(|e| e.to_string())?;
+                let sid = match existing {
+                    Some(id) => id,
+                    None => {
+                        let id = new_id();
+                        conn.execute(
+                            "INSERT INTO sources (id, path, kind, added_at) VALUES (?1, ?2, 'dir', ?3)",
+                            (&id, &path, now_secs()),
+                        )
+                        .map_err(|e| e.to_string())?;
+                        id
+                    }
+                };
+                for book_id in ids {
+                    conn.execute(
+                        "UPDATE books SET source_id = ?1 WHERE id = ?2",
+                        (&sid, &book_id),
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// 封面缓存目录绝对路径。
@@ -220,12 +363,13 @@ impl DbState {
                 .optional()
                 .map_err(|e| e.to_string())?;
             if let Some(existing_id) = existing {
-                // 重关联保留用户已填的标题 / 作者、既有封面与来源，仅更新当前路径与格式。
+                // 重关联保留用户已填的标题 / 作者、既有封面，更新当前路径、格式与来源。
                 conn.execute(
                     r#"
                     UPDATE books
                     SET format = ?1, file_path = ?2,
-                        cover_path = COALESCE(cover_path, ?3)
+                        cover_path = COALESCE(cover_path, ?3),
+                        source_id = COALESCE(?5, source_id)
                     WHERE id = ?4
                     "#,
                     (
@@ -233,6 +377,7 @@ impl DbState {
                         &entry.file_path,
                         &entry.cover_path,
                         &existing_id,
+                        source_id,
                     ),
                 )
                 .map(|_| ())
@@ -249,7 +394,7 @@ impl DbState {
                 format     = excluded.format,
                 file_path  = excluded.file_path,
                 cover_path = COALESCE(excluded.cover_path, books.cover_path),
-                source_id  = COALESCE(books.source_id, excluded.source_id)
+                source_id  = COALESCE(excluded.source_id, books.source_id)
             "#,
             (
                 &entry.id,
