@@ -97,6 +97,13 @@ const PAGE_PALETTE: Record<ResolvedTheme, { bg: string; fg: string; link: string
 const TEXT_LAYOUTS: TextLayout[] = ["single", "spread", "scroll"];
 
 /**
+ * 分页模式的页面高度上限：默认栏宽 720px 配 960px 页高（约 3:4），
+ * 避免高分屏或竖屏窗口把单栏/双栏拉成过长的 A4 竖条，减少一页塞得过满或底部留白失衡。
+ * 滚动模式不使用该上限。
+ */
+const PAGED_MAX_BLOCK = "960px";
+
+/**
  * 把显示方式写入 foliate 分页元素：单栏翻页 = 分页流 + 最多 1 栏；双栏翻页 = 最多 2 栏（宽屏并排）；
  * 连续滚动 = flow="scrolled"。属性未变化时不重复写入，避免触发多余的整章重排。
  */
@@ -111,8 +118,14 @@ function applyTextLayout(view: FoliateViewHandle, layout: TextLayout): void {
       if (renderer.getAttribute("max-inline-size") !== null) {
         renderer.removeAttribute("max-inline-size");
       }
+      if (renderer.getAttribute("max-block-size") !== null) {
+        renderer.removeAttribute("max-block-size");
+      }
     } else {
       if (renderer.getAttribute("flow") === "scrolled") renderer.removeAttribute("flow");
+      if (renderer.getAttribute("max-block-size") !== PAGED_MAX_BLOCK) {
+        renderer.setAttribute("max-block-size", PAGED_MAX_BLOCK);
+      }
       const cols = layout === "spread" ? "2" : "1";
       if (renderer.getAttribute("max-column-count") !== cols) {
         renderer.setAttribute("max-column-count", cols);

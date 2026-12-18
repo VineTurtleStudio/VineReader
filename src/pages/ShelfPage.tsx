@@ -19,6 +19,7 @@ import {
 } from "../lib/libraryQuery";
 import type { BookMeta } from "../types/book";
 import { OnlineImportDialog } from "../components/OnlineImportDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface ShelfPageProps {
   books: BookMeta[];
@@ -182,6 +183,9 @@ export function ShelfPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [onlineOpen, setOnlineOpen] = useState(false);
+  const [pendingRemoveBook, setPendingRemoveBook] = useState<BookMeta | null>(null);
+  const [removingBookId, setRemovingBookId] = useState<string | null>(null);
+  const [removeBookError, setRemoveBookError] = useState<string | null>(null);
   const pageRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   /** 离开书架前的滚动位置；书架隐藏期间 DOM 滚动值可能被重置，返回时按此恢复。 */
@@ -379,20 +383,23 @@ export function ShelfPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const removeBook = async (book: BookMeta) => {
+  const removeBook = async () => {
+    const book = pendingRemoveBook;
+    if (!book || removingBookId) return;
     if (!isTauri()) {
-      setError("此功能仅桌面端可用。");
+      setRemoveBookError("此功能仅桌面端可用。");
       return;
     }
-    const ok = window.confirm(
-      `从书库移除《${book.title}》？\n该书的批注会一并删除，原文件不会被删除。`,
-    );
-    if (!ok) return;
+    setRemovingBookId(book.id);
+    setRemoveBookError(null);
     try {
       await deleteBook(book.id);
       await onRefresh();
+      setPendingRemoveBook(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setRemoveBookError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRemovingBookId(null);
     }
   };
 
@@ -613,7 +620,10 @@ export function ShelfPage({
               key={book.id}
               book={book}
               onOpen={onOpenBook}
-              onRemove={removeBook}
+              onRemove={(book) => {
+                setRemoveBookError(null);
+                setPendingRemoveBook(book);
+              }}
               onToggleRead={toggleBookRead}
             />
           ))}
@@ -633,6 +643,33 @@ export function ShelfPage({
             setOnlineOpen(false);
             onReadOnline(book);
           }}
+        />
+      )}
+      {pendingRemoveBook && (
+        <ConfirmDialog
+          title="从书库移除这本书？"
+          description="不会删除电脑里的原文件，只清理 VineReader 书库中的本条记录与阅读数据。"
+          detail={
+            <>
+              <div className="confirm-target" title={pendingRemoveBook.filePath}>
+                《{pendingRemoveBook.title}》
+              </div>
+              <p className="confirm-note">
+                该书对应的阅读进度、书签、高亮和笔记会一并删除，且无法恢复。
+              </p>
+            </>
+          }
+          confirmLabel="移除书籍"
+          busyLabel="正在移除…"
+          danger
+          busy={removingBookId === pendingRemoveBook.id}
+          error={removeBookError}
+          onCancel={() => {
+            if (removingBookId) return;
+            setPendingRemoveBook(null);
+            setRemoveBookError(null);
+          }}
+          onConfirm={() => void removeBook()}
         />
       )}
     </main>

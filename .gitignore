@@ -14,6 +14,9 @@
 # PDF.js 静态资源（由 scripts/sync-pdfjs.mjs 从 pdfjs-dist 同步，不入库）
 /public/pdfjs/
 
+# 说明书原始 PNG 插画（构建实际使用 manual/images 下压缩后的 JPG，不入库）
+/manual/art/
+
 # TypeScript 增量构建缓存与 tsc 编译出的配置产物
 *.tsbuildinfo
 vite.config.js

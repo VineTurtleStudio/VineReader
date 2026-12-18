@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="zh-CN" xml:lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>第二章 导入与书架管理</title>
+  <link rel="stylesheet" type="text/css" href="../styles/manual.css" />
+</head>
+<body epub:type="bodymatter">
+  <p class="eyebrow">CHAPTER 02 · 书架</p>
+  <h1 class="chapter-title"><span class="chapter-no">第二章</span>导入与书架管理</h1>
+
+  <figure class="hero">
+    <img src="../images/03-import.jpg" alt="橙果子站在木书架旁，把书放进书架，旁边桌上有橙子藤篮" />
+    <figcaption>导入之后，书会出现在书架上，等待你随时翻开。</figcaption>
+  </figure>
+
+  <p class="lead">书架是 VineReader 的入口。无论是本地文件夹、单个文件，还是在线书源，最终都会整理成书架上的卡片：有封面、有标题，也能记住你的阅读状态。</p>
+
+  <h2>导入本地书籍</h2>
+  <p>书架右上角有两个常用按钮：「导入文件夹」和「在线导入」。</p>
+  <ul>
+    <li><strong>导入文件夹：</strong>选择一个或多个装有电子书的文件夹，VineReader 会递归扫描其中的支持格式并批量入库。漫画图集文件夹也会被识别为可以阅读的条目。</li>
+    <li><strong>拖放入库：</strong>把电子书文件或文件夹直接拖到书架窗口，即可开始导入。</li>
+    <li><strong>单本文件：</strong>需要把单独一本书加入书架时，可以先将它放进一个文件夹再导入，或通过在线导入里的直链功能添加。</li>
+  </ul>
+  <p>导入进度会显示在书架上方：先扫描文件夹，再逐本解析并入库。大批量导入时可以等待进度条完成后再操作书架。</p>
+
+  <h2>浏览、搜索与筛选</h2>
+  <p>书架工具栏提供四个筛选控件，可以组合使用：</p>
+  <table>
+    <thead>
+      <tr><th>控件</th><th>说明</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>搜索框</td><td>按书名或作者搜索，输入关键词即时过滤。</td></tr>
+      <tr><td>类型筛选</td><td>按文字书、文档、PDF、漫画图集等类型分组查看。</td></tr>
+      <tr><td>阅读状态</td><td>筛选未读、在读、已读完等状态。</td></tr>
+      <tr><td>排序方式</td><td>切换排序；默认按最近阅读排列，方便接着上次的书继续。</td></tr>
+    </tbody>
+  </table>
+  <p>工具栏下方会显示当前条目数量，例如「共 12 本」或「显示 3 / 共 12 本」。书很多时，书架会自动分批加载，不需要一次渲染全部封面。</p>
+
+  <h2>封面、标题与元数据</h2>
+  <p>导入时，VineReader 会尝试读取电子书内嵌的标题、作者和封面。如果信息不完整，可以手动补全：</p>
+  <ol class="steps">
+    <li>打开一本书，点击顶部工具栏的「书籍信息」。</li>
+    <li>在面板中修改书名、作者，或手动指定本地封面图片。</li>
+    <li>需要联网校对时，可以在设置中启用在线元数据查询；VineReader 会查询 Open Library、Google Books 等公开书目来源。</li>
+    <li>查询结果会先保存在本地缓存，并由你确认是否回填，不会静默覆盖已有信息。</li>
+  </ol>
+
+  <div class="note">
+    <span class="label">联网是可选动作</span>
+    <p>默认不会因为打开书或浏览书架就上传书库列表。只有在主动使用在线元数据或在线导入时，才会请求网络。</p>
+  </div>
+
+  <h2>阅读状态与书库维护</h2>
+  <ul>
+    <li><strong>标记已读：</strong>书架卡片上可以把书设为已读完或重新设为未读，便于整理阅读清单。</li>
+    <li><strong>移除条目：</strong>点击「移除」只会删除书库里的记录和该书的批注，<strong>不会删除原始文件</strong>。</li>
+    <li><strong>文件移动或改名：</strong>VineReader 会按内容指纹尝试重新关联，尽量保留原来的进度、封面与批注。</li>
+    <li><strong>失效条目：</strong>原始文件被删除或找不到时，卡片会标注失效且不能打开，你可以把它从书库移除。</li>
+  </ul>
+
+  <h2>在线导入</h2>
+  <p>点击「在线导入」可以使用三种方式添加内容：</p>
+  <ul>
+    <li><strong>Project Gutenberg：</strong>搜索公版书并导入。</li>
+    <li><strong>电子书直链或分享链接：</strong>粘贴公开的电子书下载链接，下载后加入阅读。</li>
+    <li><strong>WebDAV：</strong>浏览你自己的 WebDAV 目录，下载导入或在线阅读。</li>
+  </ul>
+  <p class="small">在线导入需要网络连接；下载的封面和元数据只保存在本机缓存，不会自动上传到其他地方。</p>
+
+  <p class="end-mark">· · ·</p>
+</body>
+</html>

@@ -44,6 +44,7 @@ import {
 } from "../lib/diagnostics";
 import { isTauri } from "../lib/tauri";
 import { FileAssociationPanel } from "../components/FileAssociationPanel";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface SettingsPageProps {
   /** 当前主题模式，受控由 App 持有。 */
@@ -99,6 +100,8 @@ export function SettingsPage({
   const [sources, setSources] = useState<SourceEntry[]>([]);
   const [sourceError, setSourceError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<SourceEntry | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [failures, setFailures] = useState<OpenFailureEntry[]>([]);
   const [diagError, setDiagError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -155,18 +158,18 @@ export function SettingsPage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const removeEntry = async (entry: SourceEntry) => {
-    const ok = window.confirm(
-      `确定移除这个${entry.kind === "dir" ? "文件夹" : "文件"}来源？\n该来源下的书籍记录和批注会被删除，原文件不受影响。`,
-    );
-    if (!ok) return;
+  const removeEntry = async () => {
+    const entry = pendingRemove;
+    if (!entry || busyId) return;
     setBusyId(entry.id);
+    setRemoveError(null);
     try {
       await removeSource(entry.id);
       await refreshSources();
       onLibraryChanged?.();
+      setPendingRemove(null);
     } catch (e) {
-      setSourceError(e instanceof Error ? e.message : String(e));
+      setRemoveError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusyId(null);
     }
@@ -524,7 +527,10 @@ export function SettingsPage({
                         type="button"
                         className="nav-btn"
                         disabled={busyId === entry.id}
-                        onClick={() => void removeEntry(entry)}
+                        onClick={() => {
+                          setRemoveError(null);
+                          setPendingRemove(entry);
+                        }}
                       >
                         {busyId === entry.id ? "移除中…" : "移除"}
                       </button>
@@ -576,6 +582,33 @@ export function SettingsPage({
           )}
         </div>
       </main>
+      {pendingRemove && (
+        <ConfirmDialog
+          title="移除导入来源？"
+          description={`这个${pendingRemove.kind === "dir" ? "文件夹" : pendingRemove.kind === "online" ? "在线导入" : "文件"}来源将从书库中移除，操作不会影响电脑上的原文件。`}
+          detail={
+            <>
+              <div className="confirm-target" title={pendingRemove.path}>
+                {pendingRemove.path}
+              </div>
+              <p className="confirm-note">
+                该来源下的 {pendingRemove.bookCount} 本书的本地书库记录和批注会一并删除；如果只是源文件暂时找不到，可以保留来源，不影响重新关联。
+              </p>
+            </>
+          }
+          confirmLabel="移除来源"
+          busyLabel="正在移除…"
+          danger
+          busy={busyId === pendingRemove.id}
+          error={removeError}
+          onCancel={() => {
+            if (busyId) return;
+            setPendingRemove(null);
+            setRemoveError(null);
+          }}
+          onConfirm={() => void removeEntry()}
+        />
+      )}
     </div>
   );
 }

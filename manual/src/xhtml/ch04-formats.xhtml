@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="zh-CN" xml:lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>第四章 支持格式与显示方式</title>
+  <link rel="stylesheet" type="text/css" href="../styles/manual.css" />
+</head>
+<body epub:type="bodymatter">
+  <p class="eyebrow">CHAPTER 04 · 格式</p>
+  <h1 class="chapter-title"><span class="chapter-no">第四章</span>支持格式与显示方式</h1>
+
+  <figure class="hero">
+    <img src="../images/05-formats.jpg" alt="小梦坐在樱花树下，用速写本画蝴蝶，身边有画笔和蝴蝶" />
+    <figcaption>不同格式有不同的阅读方式，但操作逻辑保持一致。</figcaption>
+  </figure>
+
+  <p class="lead">VineReader 把常见电子书分成三类：可以重新排版的文字书、固定版式的 PDF 与漫画图集、以及压缩包与图集文件夹。先认清格式，再选择适合的显示方式，阅读体验会稳定很多。</p>
+
+  <h2>支持格式速查</h2>
+  <table>
+    <thead>
+      <tr><th>类型</th><th>支持格式</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>文字书</strong></td><td>EPUB、MOBI / PRC / PDB、AZW / AZW3、FB2 / FBZ / <code>.fb2.zip</code>、TXT</td></tr>
+      <tr><td><strong>文档类</strong></td><td>Markdown、HTML、RTF、DOCX、ODT</td></tr>
+      <tr><td><strong>固定版式</strong></td><td>PDF</td></tr>
+      <tr><td><strong>漫画与图集</strong></td><td>散图文件夹、CBZ / ZIP、CBR / RAR、CBT / TAR、CB7 / 7z</td></tr>
+    </tbody>
+  </table>
+  <p class="small">CBR 依赖系统安装 7-Zip；带口令的压缩包需要输入你自己的密码。Kindle KFX、Adobe ADEPT 等商业或私有 DRM 内容不在支持范围内。</p>
+
+  <h2>文字书：EPUB、MOBI、FB2 等</h2>
+  <p>文字书会根据窗口大小重新排版，支持以下显示方式（设置 → 阅读显示）：</p>
+  <ul>
+    <li><strong>单栏翻页：</strong>默认模式，一页一页阅读，适合大多数屏幕。</li>
+    <li><strong>双栏翻页：</strong>宽屏窗口下并列显示两栏，接近纸质书摊开的效果。</li>
+    <li><strong>连续滚动：</strong>上下滚动阅读，适合长篇文字或习惯网页阅读的用户。</li>
+  </ul>
+  <p>正文字体、字号和行距在「设置 → 阅读排版」中调整，会即时同步到当前书籍。支持章节跳转与书内搜索。</p>
+
+  <h2>TXT 与文档类</h2>
+  <p>TXT 支持「翻页」和「连续滚动」两种方式；Markdown、HTML、RTF、DOCX、ODT 会按文档方式排版。它们的字体和主题与文字书保持一致，但不会还原原文档的复杂分栏或脚本。</p>
+
+  <h2>PDF</h2>
+  <p>PDF 保持原始页面比例，不重新排版。底部工具栏提供三种显示方式：</p>
+  <table>
+    <thead>
+      <tr><th>显示方式</th><th>适合场景</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>适应页面</strong></td><td>默认模式，整页完整显示在窗口内，适合逐页阅读论文、手册。</td></tr>
+      <tr><td><strong>适应宽度</strong></td><td>页面按窗口宽度放大，左右铺满，适合小字密集或需要上下滚动的页面。</td></tr>
+      <tr><td><strong>双页</strong></td><td>并排显示两页，适合宽屏阅读画册、排版类 PDF。</td></tr>
+    </tbody>
+  </table>
+  <p>PDF 还支持缩放，缩放范围与步长由底部工具栏控制。需要细看时放大，再拖动或滚动查看页面。</p>
+
+  <h2>漫画与图集</h2>
+  <p>散图文件夹和 CBZ、CBR、CBT、CB7 压缩包按图片顺序阅读，支持：</p>
+  <ul>
+    <li><strong>单页：</strong>一次显示一张图，适应窗口。</li>
+    <li><strong>双页：</strong>两页并排显示，适合漫画跨页。</li>
+    <li><strong>纵向滚动：</strong>像条漫一样连续上下滚动。</li>
+    <li><strong>阅读方向：</strong>从左往右或从右往左，日漫通常选从右往左。</li>
+  </ul>
+  <p>扫描散图目录时会跳过隐藏目录与系统垃圾文件；大图会做适度降采样以保持流畅，并回收离屏页面资源。</p>
+
+  <h2>加密内容与压缩包</h2>
+  <p>如果你有合法的文档口令，可以打开带口令的 PDF、加密 ZIP / CBZ 及其他支持的压缩包；VineReader 只使用你输入的口令解锁，不破解商业或私有 DRM，也不会把口令写入明文。</p>
+
+  <div class="note">
+    <span class="label">显示方式在哪里改</span>
+    <p>打开「设置 → 阅读显示」，可以分别设置文字书、PDF、漫画/图集和 TXT 的默认显示方式；阅读器底栏也可以临时切换当前书的布局。</p>
+  </div>
+
+  <p class="end-mark">· · ·</p>
+</body>
+</html>

@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="zh-CN" xml:lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>第七章 常见问题与快捷键</title>
+  <link rel="stylesheet" type="text/css" href="../styles/manual.css" />
+</head>
+<body class="chapter-compact" epub:type="bodymatter">
+  <p class="eyebrow">CHAPTER 07 · 常见问题</p>
+  <h1 class="chapter-title"><span class="chapter-no">第七章</span>常见问题与快捷键</h1>
+
+  <figure class="hero">
+    <img src="../images/08-faq.jpg" alt="小梦坐在窗边拿着一本深蓝色书，一手托腮露出好奇又有点困惑的表情" />
+    <figcaption>遇到问题时，先确认文件状态、格式支持和当前显示方式。</figcaption>
+  </figure>
+
+  <p class="lead">下面列出了使用 VineReader 时最常遇到的几个问题。多数问题与文件路径、格式支持或显示方式有关，不需要重装应用。</p>
+
+  <h2>导入后没有封面或标题</h2>
+  <p>有些电子书文件本身没有内嵌封面或书名信息。打开这本书，点击顶栏「书籍信息」即可手动填写标题、作者和封面。如果希望自动补全，可以在设置中保持联网元数据查询开启，并确认回填结果。</p>
+
+  <h2>文件移动或改名后打不开了</h2>
+  <p>当原始文件被移动、改名或删除时，书架卡片会标记为失效并且不允许直接打开。你可以：</p>
+  <ul>
+    <li>把文件移回原路径，或重新导入到新位置；</li>
+    <li>检查文件名和大小写是否被系统修改；</li>
+    <li>如果确认原文件已不存在，可以从书架移除该失效条目。</li>
+  </ul>
+  <p>文件还在、只是位置变化时，VineReader 会按内容指纹尝试重新关联，以保留原来的进度和批注。</p>
+
+  <h2>某种格式打不开</h2>
+  <table>
+    <thead>
+      <tr><th>现象</th><th>可能原因与处理</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>CBR 打开失败</td><td>CBR 解压依赖系统 7-Zip，请确认系统已安装 7-Zip；加密 CBR 还取决于 7-Zip 环境。</td></tr>
+      <tr><td>ZIP / CBZ / 7z 提示需要口令</td><td>输入你自己的压缩包口令；VineReader 不会破解口令或商业 DRM。</td></tr>
+      <tr><td>KFX、Adobe ADEPT 等格式打不开</td><td>这些属于商业或私有 DRM 范围，不在支持格式内。</td></tr>
+      <tr><td>导入时被跳过</td><td>确认扩展名是否在支持列表内，并检查文件是否完整、是否位于隐藏目录。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>PDF 或漫画显示不全、太小或空白</h2>
+  <p>固定版式内容不会像文字书一样自动重排。可以先尝试：</p>
+  <ol class="steps">
+    <li>在阅读器底栏切换显示方式：PDF 试「适应页面」「适应宽度」「双页」；漫画试「单页」「双页」「纵向滚动」。</li>
+    <li>调整缩放，放大后拖动或滚动查看页面细节。</li>
+    <li>确认窗口没有被过小的最小尺寸限制；把窗口拉大后再试。</li>
+    <li>如果只有某一本书出现异常，记录文件名和格式，并导出诊断信息便于排查。</li>
+  </ol>
+
+  <h2>调整字号或主题没有变化</h2>
+  <p>字号、行距、字体和主题主要作用于文字书、TXT 和文档类内容。PDF、漫画图集是固定版式的图片页面，保持原始页面比例，因此不会随字号变化；它们会跟随界面主题变化，但内容本身的颜色由图片或 PDF 决定。</p>
+
+  <h2>阅读进度和批注在哪里</h2>
+  <p>阅读进度、书签、高亮和笔记都保存在本机书库数据库中。可以在书架工具栏点击「导出备份」生成 JSON 备份；换电脑或重装前请先导出，并把原始书籍文件一并保留。</p>
+
+  <h2>快捷键速查</h2>
+  <table>
+    <thead>
+      <tr><th>按键</th><th>作用</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>上一页 / 下一页（从右往左阅读时方向反转）</td></tr>
+      <tr><td><kbd>PageUp</kbd> / <kbd>PageDown</kbd></td><td>上一页 / 下一页</td></tr>
+      <tr><td><kbd>空格</kbd> / <kbd>Shift</kbd>+<kbd>空格</kbd></td><td>下一页 / 上一页</td></tr>
+      <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>跳到书首 / 书尾</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>退出沉浸模式或关闭侧面板</td></tr>
+      <tr><td><kbd>F11</kbd></td><td>切换窗口全屏</td></tr>
+    </tbody>
+  </table>
+
+  <div class="warn">
+    <span class="label">仍然无法解决？</span>
+    <p>在「设置 → 诊断记录」查看最近的打开失败记录，点击导出诊断信息，并说明书名/格式和出现问题的步骤，便于定位是文件本身、压缩包口令还是环境缺少依赖。</p>
+  </div>
+
+  <p class="end-mark">· · ·</p>
+</body>
+</html>

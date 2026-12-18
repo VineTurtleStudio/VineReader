@@ -1,0 +1,527 @@
+@charset "UTF-8";
+
+/* VineReader 使用说明 · EPUB 样式
+   原则：说明文字是主角，插画只作章节引入和小幅图注，不占满整页。 */
+
+html {
+  font-size: 100%;
+}
+
+body {
+  margin: 0 auto;
+  padding: 0 0.35em 0.8em;
+  max-width: 38em;
+  font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  font-size: 1em;
+  line-height: 1.75;
+  color: #2f352f;
+  background-color: #fbf7ee;
+  text-align: justify;
+  overflow-wrap: break-word;
+}
+
+h1, h2, h3, h4,
+.eyebrow,
+.lead,
+figcaption,
+th,
+.note .label,
+.tip .label,
+.warn .label,
+kbd,
+.caption,
+.toc-title,
+.small-label {
+  font-family: "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
+}
+
+h1, h2, h3, h4 {
+  color: #2f4639;
+  line-height: 1.35;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h1.chapter-title {
+  margin: 0.25em 0 0.45em;
+  font-size: 1.58em;
+  letter-spacing: 0.05em;
+}
+
+.chapter-no {
+  display: block;
+  margin-bottom: 0.55em;
+  font-size: 0.46em;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: #9a7b4f;
+}
+
+h2 {
+  margin: 1.3em 0 0.5em;
+  padding-bottom: 0.25em;
+  font-size: 1.18em;
+  border-bottom: 1px solid #d8cbb6;
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+h3 {
+  margin: 1.05em 0 0.35em;
+  font-size: 1.02em;
+  color: #405744;
+}
+
+p {
+  margin: 0 0 0.68em;
+  text-indent: 2em;
+  orphans: 2;
+  widows: 2;
+}
+
+/* 标题后的第一段尽量和后面的表格 / 图示留在同一页，避免标题或表头落单 */
+h2 + p,
+h3 + p {
+  page-break-after: avoid;
+  break-after: avoid;
+}
+
+p.no-indent,
+li p,
+figcaption,
+.lead,
+.note p,
+.tip p,
+.warn p,
+.caption {
+  text-indent: 0;
+}
+
+.lead {
+  margin: 0 0 1.25em;
+  font-size: 1.04em;
+  line-height: 1.8;
+  color: #4d574d;
+}
+
+.eyebrow {
+  margin: 0 0 0.25em;
+  font-size: 0.72em;
+  letter-spacing: 0.16em;
+  color: #9a7b4f;
+}
+
+/* 插画：章节头图限制在约半栏宽，留出正文与表格的排版空间 */
+figure.hero {
+  margin: 0 auto 1.1em;
+  text-align: center;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+figure.hero img {
+  width: 56%;
+  max-width: 23em;
+  height: auto;
+  border-radius: 7px;
+  border: 1px solid #dfd4c1;
+}
+
+figure.inset {
+  margin: 0.9em auto 1em;
+  text-align: center;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+figure.inset img {
+  width: 50%;
+  max-width: 20em;
+  height: auto;
+  border-radius: 7px;
+  border: 1px solid #dfd4c1;
+}
+
+figure.portrait img {
+  width: 46%;
+  max-width: 18em;
+}
+
+figcaption {
+  margin-top: 0.4em;
+  font-size: 0.74em;
+  letter-spacing: 0.03em;
+  color: #7c7567;
+  line-height: 1.55;
+}
+
+/* 提示框：用左边线和留白建立层级，在主题覆盖下仍可读 */
+.note, .tip, .warn {
+  margin: 0.9em 0 1.05em;
+  padding: 0.62em 0.85em 0.58em;
+  border-left: 3px solid #9a7b4f;
+  border-radius: 0 5px 5px 0;
+  background-color: #f5eee0;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.tip { border-left-color: #70895f; background-color: #f0f3e8; }
+.warn { border-left-color: #b06a55; background-color: #f8ede7; }
+
+.note .label, .tip .label, .warn .label {
+  display: block;
+  margin-bottom: 0.2em;
+  font-size: 0.8em;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #82623d;
+}
+
+.tip .label { color: #557047; }
+.warn .label { color: #96503f; }
+
+.note p, .tip p, .warn p {
+  margin: 0.2em 0;
+  line-height: 1.75;
+}
+
+/* 列表与步骤 */
+ul, ol {
+  margin: 0.45em 0 1em 1.45em;
+  padding: 0;
+}
+
+li {
+  margin: 0.32em 0;
+  line-height: 1.78;
+}
+
+ul.tight li, ol.tight li { margin: 0.18em 0; }
+
+ol.steps {
+  margin-left: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+ol.steps > li {
+  position: relative;
+  margin: 0.48em 0;
+  padding-left: 2.15em;
+  counter-increment: step;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0.12em;
+  width: 1.45em;
+  height: 1.45em;
+  line-height: 1.45em;
+  text-align: center;
+  border: 1px solid #b99b70;
+  border-radius: 50%;
+  color: #7a5c37;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.82em;
+}
+
+/* 表格 */
+table {
+  width: 100%;
+  margin: 0.8em 0 1.08em;
+  border-collapse: collapse;
+  font-size: 0.88em;
+  line-height: 1.55;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+thead {
+  display: table-header-group;
+}
+
+tr {
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+th, td {
+  padding: 0.4em 0.55em;
+  border: 1px solid #d8cbb6;
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  background-color: #eee5d5;
+  color: #364a3a;
+  font-size: 0.94em;
+  font-weight: 700;
+}
+
+td code, p code, li code {
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.88em;
+  padding: 0.04em 0.28em;
+  border: 1px solid #e0d6c6;
+  border-radius: 3px;
+}
+
+/* 快捷键键帽 */
+kbd {
+  display: inline-block;
+  min-width: 1.4em;
+  margin: 0 0.08em;
+  padding: 0.06em 0.38em;
+  border: 1px solid #c4b8a3;
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background-color: #f7f1e5;
+  color: #3e473f;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 0.84em;
+  text-align: center;
+}
+
+/* 标题页与目录 */
+.titlepage {
+  margin-top: 12%;
+  text-align: center;
+}
+
+.titlepage .book-kicker {
+  margin: 0 0 0.5em;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.8em;
+  letter-spacing: 0.22em;
+  color: #9a7b4f;
+}
+
+.titlepage h1 {
+  margin: 0 0 0.18em;
+  font-size: 2.1em;
+  letter-spacing: 0.08em;
+}
+
+.titlepage .subtitle {
+  margin: 0 0 2.2em;
+  font-size: 1.02em;
+  color: #5d665c;
+  text-indent: 0;
+}
+
+.titlepage .meta {
+  margin: 0.35em 0;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.86em;
+  color: #7a7467;
+  text-indent: 0;
+}
+
+.titlepage .divider {
+  width: 3.2em;
+  height: 1px;
+  margin: 1.8em auto;
+  border: 0;
+  background-color: #b99b70;
+}
+
+.toc-title {
+  margin: 0.8em 0 0.9em;
+  font-size: 1.6em;
+  color: #2f4639;
+}
+
+nav#toc ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+nav#toc ol li {
+  margin: 0;
+  padding: 0.68em 0;
+  border-bottom: 1px solid #e4dac8;
+}
+
+nav#toc ol li a {
+  display: block;
+  color: #2f4639;
+  text-decoration: none;
+}
+
+nav#toc .toc-num {
+  display: inline-block;
+  min-width: 3.6em;
+  font-family: "Noto Sans CJK SC", "Microsoft YaHei", sans-serif;
+  font-size: 0.8em;
+  color: #9a7b4f;
+  letter-spacing: 0.08em;
+}
+
+nav#toc .toc-desc {
+  display: block;
+  margin: 0.12em 0 0 3.6em;
+  font-size: 0.82em;
+  color: #7c7567;
+}
+
+/* 章节尾与结尾 */
+.end-mark {
+  display: none;
+}
+
+.small {
+  font-size: 0.84em;
+  color: #706b5f;
+  text-indent: 0;
+}
+
+.signature {
+  margin-top: 1.6em;
+  text-align: right;
+  font-size: 0.9em;
+  color: #5e665d;
+  text-indent: 0;
+}
+
+a {
+  color: #58704d;
+  text-decoration: underline;
+}
+
+/* 个别章节正文偏长：仅微调段间距、标题间距、头图和表格单元格留白，
+   让章末小节收回上一页，避免最后只剩一小段文字独占一页。 */
+.chapter-compact h2 {
+  margin: 0.9em 0 0.4em;
+}
+
+.chapter-compact p,
+.chapter-compact li {
+  line-height: 1.55;
+}
+
+.chapter-compact .lead {
+  line-height: 1.65;
+}
+
+.chapter-compact h3 {
+  margin: 0.9em 0 0.35em;
+}
+
+.chapter-compact p {
+  margin-bottom: 0.54em;
+}
+
+.chapter-compact ul,
+.chapter-compact ol {
+  margin-top: 0.35em;
+  margin-bottom: 0.72em;
+}
+
+.chapter-compact li {
+  margin: 0.22em 0;
+}
+
+.chapter-compact ol.steps > li {
+  margin: 0.32em 0;
+}
+
+.chapter-compact .note,
+.chapter-compact .tip,
+.chapter-compact .warn {
+  margin: 0.52em 0 0.62em;
+  padding: 0.54em 0.8em 0.5em;
+}
+
+.chapter-compact figure.hero {
+  margin-bottom: 0.85em;
+}
+
+.chapter-compact figure.hero img {
+  width: 46%;
+}
+
+.chapter-compact table {
+  margin: 0.58em 0 0.78em;
+  font-size: 0.86em;
+  line-height: 1.5;
+}
+
+.chapter-compact th,
+.chapter-compact td {
+  padding: 0.31em 0.5em;
+}
+
+/* 第六章篇幅最长：略收正文行距与章节头图，确保整章落在两页内，不留残页 */
+.chapter-tight p,
+.chapter-tight li {
+  line-height: 1.55;
+}
+
+.chapter-tight .lead {
+  line-height: 1.64;
+}
+
+.chapter-tight h2 {
+  margin: 0.88em 0 0.36em;
+}
+
+.chapter-tight h3 {
+  margin: 0.75em 0 0.3em;
+}
+
+.chapter-tight figure.hero {
+  margin-bottom: 0.7em;
+}
+
+.chapter-tight figure.hero img {
+  width: 44%;
+}
+
+.chapter-tight .note,
+.chapter-tight .tip,
+.chapter-tight .warn {
+  margin: 0.58em 0 0.66em;
+  padding: 0.46em 0.74em 0.42em;
+}
+
+.chapter-tight .note p,
+.chapter-tight .tip p,
+.chapter-tight .warn p {
+  line-height: 1.52;
+}
+
+/* 少数小节在上一页末尾容易只剩一两行：显式另起一页，让相邻两页的留白更均衡 */
+.page-break-before {
+  page-break-before: always;
+  break-before: column;
+}
+
+/* 封面页 */
+body.cover {
+  margin: 0;
+  padding: 0;
+  max-width: none;
+  text-align: center;
+  background-color: #fbf7ee;
+}
+
+.cover-wrap {
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+
+.cover-wrap img {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+}

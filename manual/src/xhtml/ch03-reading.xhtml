@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE html>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="zh-CN" xml:lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>第三章 阅读操作</title>
+  <link rel="stylesheet" type="text/css" href="../styles/manual.css" />
+</head>
+<body class="chapter-compact" epub:type="bodymatter">
+  <p class="eyebrow">CHAPTER 03 · 阅读</p>
+  <h1 class="chapter-title"><span class="chapter-no">第三章</span>阅读操作</h1>
+
+  <figure class="hero">
+    <img src="../images/04-reading.jpg" alt="小梦坐在藤椅上读深蓝色精装书，葡叶酱站在旁边指着书页，白猫在窗台" />
+    <figcaption>翻开书页之后，翻页、方向、全屏和进度都能在顶栏与底栏找到。</figcaption>
+  </figure>
+
+  <p class="lead">VineReader 的阅读器界面很克制：顶部负责返回、进度与全局开关，底部根据当前格式提供翻页、显示方式和缩放。大多数操作既可以用鼠标，也可以用键盘完成。</p>
+
+  <h2>阅读器界面一览</h2>
+  <table>
+    <thead>
+      <tr><th>位置</th><th>控件</th><th>作用</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>顶部左侧</td><td>← 返回书架</td><td>回到书架，保留当前阅读进度。</td></tr>
+      <tr><td>顶部中间</td><td>书名与进度百分比</td><td>显示当前书名和已读比例。</td></tr>
+      <tr><td>顶部右侧</td><td>批注 / 书籍信息</td><td>打开右侧批注面板或书籍信息面板。</td></tr>
+      <tr><td>顶部右侧</td><td>翻页方向</td><td>切换当前这一本书的翻页方向：自动、左→右、右→左。</td></tr>
+      <tr><td>顶部右侧</td><td>沉浸 / 全屏</td><td>隐藏界面专注阅读，或切换窗口全屏。</td></tr>
+      <tr><td>进度条</td><td>拖动滑块</td><td>快速跳到书中的任意位置。</td></tr>
+      <tr><td>底部工具栏</td><td>格式控制</td><td>根据 EPUB、PDF、漫画或文档，显示翻页、布局、缩放等控制。</td></tr>
+    </tbody>
+  </table>
+
+  <h2>翻页与阅读方向</h2>
+  <p>默认阅读方向是「自动」，程序会根据文件语言或内容判断从左往右还是从右往左。日漫或阿拉伯语等从右往左的内容，会按相反物理方向翻页。</p>
+  <p>顶栏的「翻页：…」按钮只影响当前这本书，点击可以在「自动」「左→右」「右→左」之间循环。切换后，左右方向键会按当前方向映射下一页和上一页。</p>
+  <p>漫画与图集的默认方向另在「设置 → 阅读显示」中设置，可选择从左往右或从右往左。</p>
+
+  <h2>键盘快捷键</h2>
+  <table>
+    <thead>
+      <tr><th>按键</th><th>作用</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><kbd>←</kbd> / <kbd>→</kbd></td><td>上一页 / 下一页；从右往左阅读时物理方向会反转。</td></tr>
+      <tr><td><kbd>PageUp</kbd> / <kbd>PageDown</kbd></td><td>上一页 / 下一页。</td></tr>
+      <tr><td><kbd>空格</kbd> / <kbd>Shift</kbd> + <kbd>空格</kbd></td><td>下一页 / 上一页。</td></tr>
+      <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>跳到书首 / 书尾。</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>退出沉浸模式，或关闭当前打开的侧边面板。</td></tr>
+      <tr><td><kbd>F11</kbd></td><td>进入或退出全屏。</td></tr>
+    </tbody>
+  </table>
+  <p class="small">当焦点在输入框、下拉框或按钮上时，快捷键不会抢占输入和按钮操作。</p>
+
+  <h2 class="page-break-before">沉浸模式与全屏</h2>
+  <ul>
+    <li><strong>沉浸模式：</strong>点击顶栏「沉浸」后，工具栏会隐藏，只留下阅读区域；按 <kbd>Esc</kbd> 或点击角落的「显示工具栏」即可恢复。</li>
+    <li><strong>全屏：</strong>点击「全屏」或按 <kbd>F11</kbd>，让窗口占满屏幕；再次点击或按键退出。</li>
+    <li>进入沉浸模式时，右侧的批注或书籍信息面板会自动收起，避免遮挡正文。</li>
+  </ul>
+
+  <h2>目录、搜索与进度</h2>
+  <p>文字书阶段支持章节目录跳转与书内关键词搜索；PDF、漫画等固定版式则通过页码和进度条定位。阅读、翻页和跳转后的进度会自动保存，重新打开同一本书时会恢复到上次位置。</p>
+
+  <div class="tip">
+    <span class="label">小技巧</span>
+    <p>阅读时把鼠标移到顶部工具栏可以随时查看当前进度百分比；需要临时专注时可以进入沉浸模式，退出后原来的进度和面板状态不会丢。</p>
+  </div>
+
+  <p class="end-mark">· · ·</p>
+</body>
+</html>

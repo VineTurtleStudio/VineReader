@@ -4,6 +4,7 @@ import type { Annotation, AnnotationAnchor, AnnotationKind } from "../types/anno
 import type { StageNav } from "../types/view";
 import { deleteAnnotation, listAnnotations, upsertAnnotation } from "../lib/annotations";
 import { FOLIATE_SEARCH_PREFIX, type FoliateViewHandle } from "../lib/reader";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface AnnotationPanelProps {
   book: BookMeta;
@@ -39,6 +40,9 @@ function anchorText(anchor: string): string {
 export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: AnnotationPanelProps) {
   const [annotations, setAnnotations] = useState<Annotation[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [pendingRemove, setPendingRemove] = useState<Annotation | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const currentFractionRef = useRef(currentFraction);
   currentFractionRef.current = currentFraction;
 
@@ -121,10 +125,16 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
   );
 
   const remove = useCallback(
-    async (item: Annotation) => {      try {
+    async () => {
+      const item = pendingRemove;
+      if (!item || removing) return;
+      setRemoving(true);
+      setRemoveError(null);
+      try {
         await deleteAnnotation(item.id);
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        setRemoveError(e instanceof Error ? e.message : String(e));
+        setRemoving(false);
         return;
       }
       if (item.kind === "highlight") {
@@ -140,11 +150,14 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
         }
       }
       setAnnotations((prev) => prev.filter((a) => a.id !== item.id));
+      setPendingRemove(null);
+      setRemoving(false);
     },
-    [viewRef],
+    [pendingRemove, removing, viewRef],
   );
 
   return (
+    <>
     <aside className="anno-panel">
       <div className="anno-panel-header">
         <span className="anno-panel-title">批注</span>
@@ -181,7 +194,10 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
                 type="button"
                 className="anno-remove"
                 aria-label="删除批注"
-                onClick={() => remove(item)}
+                onClick={() => {
+                  setRemoveError(null);
+                  setPendingRemove(item);
+                }}
               >
                 删除
               </button>
@@ -201,5 +217,35 @@ export function AnnotationPanel({ book, currentFraction, viewRef, navRef }: Anno
         ))}
       </ul>
     </aside>
+    {pendingRemove && (
+      <ConfirmDialog
+        title={`删除这条${KIND_LABEL[pendingRemove.kind]}？`}
+        description="删除后无法恢复，不会影响原书文件和其他阅读数据。"
+        detail={
+          <>
+            {pendingRemove.excerpt ? (
+              <div className="confirm-target">{pendingRemove.excerpt}</div>
+            ) : (
+              <p className="confirm-note">位置：{anchorText(pendingRemove.anchor)}</p>
+            )}
+            {pendingRemove.note && (
+              <p className="confirm-note">笔记：{pendingRemove.note}</p>
+            )}
+          </>
+        }
+        confirmLabel="删除"
+        busyLabel="正在删除…"
+        danger
+        busy={removing}
+        error={removeError}
+        onCancel={() => {
+          if (removing) return;
+          setPendingRemove(null);
+          setRemoveError(null);
+        }}
+        onConfirm={() => void remove()}
+      />
+    )}
+    </>
   );
 }
