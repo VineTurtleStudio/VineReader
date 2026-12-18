@@ -11,6 +11,7 @@ import {
   type PdfLayout,
 } from "../lib/settings";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { dispatchChromeToggle } from "../lib/readerChrome";
 import type { StageNav } from "../types/view";
 
 type PdfJs = typeof import("pdfjs-dist");
@@ -419,6 +420,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     const ratio = (e.clientX - rect.left) / rect.width;
     if (ratio < 1 / 3) prev();
     else if (ratio > 2 / 3) next();
+    else dispatchChromeToggle();
   };
 
   return (

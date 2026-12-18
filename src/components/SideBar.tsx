@@ -85,6 +85,19 @@ function ThemeIcon({ mode }: { mode: ThemeMode }) {  if (mode === "light") {
       </svg>
     );
   }
+  if (mode === "sepia") {
+    return (
+      <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
+        <path
+          d="M15.6 4.4C9.6 4.4 5.6 7.2 5.6 12.2c0 1.6 1.2 2.8 2.8 2.8 5 0 7.2-4 7.2-10.6Z"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <path d="M4.5 16c1.6-2.6 3.7-4.6 6.5-6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
   if (mode === "contrast") {
     return (
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
@@ -105,6 +118,7 @@ const THEME_LABEL: Record<ThemeMode, string> = {
   auto: "跟随系统",
   light: "浅色",
   dark: "深色",
+  sepia: "护眼",
   contrast: "高对比",
 };
 

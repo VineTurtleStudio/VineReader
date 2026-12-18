@@ -26,17 +26,21 @@ import {
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
   TEXT_LAYOUT_LABEL,
+  getReadFont,
   getReadFontSize,
   getReadLineHeight,
   getTextLayout,
+  readFontStack,
   resolveTheme,
   setReadFontSize,
   setReadLineHeight,
   setTextLayout,
+  type ReadFont,
   type ResolvedTheme,
   type TextLayout,
   type ThemeMode,
 } from "../lib/settings";
+import { dispatchChromeToggle } from "../lib/readerChrome";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "prc", "pdb", "azw3", "azw", "fb2", "cbz"]);
@@ -82,6 +86,7 @@ function isFixedLayoutView(view: FoliateViewHandle): boolean {
 const PAGE_PALETTE: Record<ResolvedTheme, { bg: string; fg: string; link: string }> = {
   light: { bg: "#f6f4ef", fg: "#26221c", link: "#477346" },
   dark: { bg: "#1c1a17", fg: "#ece6da", link: "#8fbf8e" },
+  sepia: { bg: "#f4ecd8", fg: "#3b3022", link: "#8a5a1f" },
   contrast: { bg: "#ffffff", fg: "#000000", link: "#005a9c" },
 };
 
@@ -124,17 +129,19 @@ function applyTextLayout(view: FoliateViewHandle, layout: TextLayout): void {
   }
 }
 
-/** 把字号 / 行距 / 正文配色注入当前文字书样式；失败不阻断阅读。 */
+/** 把字号 / 行距 / 字体 / 正文配色注入当前文字书样式；失败不阻断阅读。 */
 function applyTypography(
   view: FoliateViewHandle,
   px: number,
   lineHeight: number,
   resolved: ResolvedTheme,
+  font: ReadFont,
 ): void {
   try {
     // 固定版式页面有自带配色与字体，不注入正文字号 / 主题色，避免破坏整页画面。
     if (isFixedLayoutView(view)) return;
     const { bg, fg, link } = PAGE_PALETTE[resolved];
+    const fontFamily = readFontStack(font);
     // 背景必须带 !important：paginator 会把 body 背景改成 none 并把页底交给分页层绘制，
     // 而分页层捕获的是注入样式的旧背景（常为书内白色），深色主题下会出现“白底浅字”。
     // 同时覆盖书内自带的深色字 / 浅色底，保证正文在任意主题下可读。
@@ -147,6 +154,7 @@ function applyTypography(
         background: ${bg} !important;
         color: ${fg} !important;
       }
+      body, body * { font-family: ${fontFamily} !important; }
       body *:not(a) { color: inherit !important; background-color: transparent !important; }
       a, a * { color: ${link} !important; }
       `,
@@ -176,6 +184,7 @@ export function FoliateStage({
   const [selection, setSelection] = useState<FoliateSelection | null>(null);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [font, setFont] = useState<ReadFont>(getReadFont);
   const [layout, setLayout] = useState<TextLayout>(getTextLayout);
   const [fixedLayout, setFixedLayout] = useState(false);
   const [rtl, setRtl] = useState(false);
@@ -186,11 +195,14 @@ export function FoliateStage({
     if (window.getSelection()?.toString().trim()) return;
     const current = viewRef.current;
     if (!current) return;
-    if (current.renderer?.getAttribute("flow") === "scrolled") return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (e.clientX - rect.left) / rect.width;
-    if (ratio >= 1 / 3 && ratio <= 2 / 3) return;
+    if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+      dispatchChromeToggle();
+      return;
+    }
+    if (current.renderer?.getAttribute("flow") === "scrolled") return;
     const rtl = current.book?.dir === "rtl";
     const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
     if (next) foliateNext(current);
@@ -215,6 +227,8 @@ export function FoliateStage({
   fontSizeRef.current = fontSize;
   const lineHeightRef = useRef(lineHeight);
   lineHeightRef.current = lineHeight;
+  const fontRef = useRef(font);
+  fontRef.current = font;
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
   const fractionRef = useRef(fraction);
@@ -229,6 +243,7 @@ export function FoliateStage({
     const onPreferenceChanged = () => {
       setFontSize(getReadFontSize());
       setLineHeight(getReadLineHeight());
+      setFont(getReadFont());
       setLayout(getTextLayout());
     };
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
@@ -351,11 +366,14 @@ export function FoliateStage({
             if (sel && !sel.isCollapsed && sel.toString().trim()) return;
             const current = viewRef.current;
             if (!current) return;
-            if (current.renderer?.getAttribute("flow") === "scrolled") return;
             const width = doc.documentElement?.clientWidth || 0;
             if (width <= 0) return;
             const ratio = ev.clientX / width;
-            if (ratio >= 1 / 3 && ratio <= 2 / 3) return;
+            if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+              dispatchChromeToggle();
+              return;
+            }
+            if (current.renderer?.getAttribute("flow") === "scrolled") return;
             const rtl = current.book?.dir === "rtl";
             // 阅读顺序：LTR 右/左三分区 = 下一页/上一页；RTL 相反。
             const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
@@ -366,7 +384,13 @@ export function FoliateStage({
           doc.addEventListener("click", clickHandler);
           docHandlers.push({ doc, type: "mouseup", handler: mouseupHandler });
           docHandlers.push({ doc, type: "click", handler: clickHandler });
-          applyTypography(view, fontSizeRef.current, lineHeightRef.current, resolvedRef.current);
+          applyTypography(
+            view,
+            fontSizeRef.current,
+            lineHeightRef.current,
+            resolvedRef.current,
+            fontRef.current,
+          );
         };
         view.addEventListener("load", loadHandler);
 
@@ -465,8 +489,8 @@ export function FoliateStage({
   // 字号 / 行距 / 主题变化时重新注入当前章节样式。
   useEffect(() => {
     const view = viewRef.current;
-    if (view) applyTypography(view, fontSize, lineHeight, resolved);
-  }, [fontSize, lineHeight, resolved]);
+    if (view) applyTypography(view, fontSize, lineHeight, resolved, font);
+  }, [fontSize, lineHeight, resolved, font]);
 
   // 显示方式变化时切换分页属性；切换后重排并尽量回到切换前的阅读进度。
   useEffect(() => {

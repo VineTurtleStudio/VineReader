@@ -1,28 +1,36 @@
 import { useEffect, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
+  COMIC_DIRECTION_LABEL,
   COMIC_LAYOUT_LABEL,
   FONT_SIZE_STEPS,
   LINE_HEIGHT_STEPS,
   PDF_LAYOUT_LABEL,
+  READ_FONT_LABEL,
   TEXT_LAYOUT_LABEL,
   TXT_LAYOUT_LABEL,
+  getComicDirection,
   getComicLayout,
   getPdfLayout,
+  getReadFont,
   getReadFontSize,
   getReadLineHeight,
   getTextLayout,
   getTxtLayout,
   isOnlineMetadataEnabled,
+  setComicDirection,
   setComicLayout,
   setOnlineMetadataEnabled,
   setPdfLayout,
+  setReadFont,
   setReadFontSize,
   setReadLineHeight,
   setTextLayout,
   setTxtLayout,
+  type ComicDirection,
   type ComicLayout,
   type PdfLayout,
+  type ReadFont,
   type TextLayout,
   type ThemeMode,
   type TxtLayout,
@@ -47,6 +55,7 @@ interface SettingsPageProps {
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "auto", label: "跟随系统" },
   { value: "light", label: "浅色" },
+  { value: "sepia", label: "护眼" },
   { value: "dark", label: "深色" },
   { value: "contrast", label: "高对比" },
 ];
@@ -55,9 +64,12 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
 export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: SettingsPageProps) {
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [readFont, setReadFontState] = useState<ReadFont>(getReadFont);
   const [textLayout, setTextLayoutState] = useState<TextLayout>(getTextLayout);
   const [pdfLayout, setPdfLayoutState] = useState<PdfLayout>(getPdfLayout);
   const [comicLayout, setComicLayoutState] = useState<ComicLayout>(getComicLayout);
+  const [comicDirection, setComicDirectionState] =
+    useState<ComicDirection>(getComicDirection);
   const [txtLayout, setTxtLayoutState] = useState<TxtLayout>(getTxtLayout);
   const [online, setOnline] = useState(isOnlineMetadataEnabled);
   const [sources, setSources] = useState<SourceEntry[]>([]);
@@ -144,6 +156,12 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
     notifyPreferenceChanged();
   };
 
+  const pickReadFont = (value: ReadFont) => {
+    setReadFontState(value);
+    setReadFont(value);
+    notifyPreferenceChanged();
+  };
+
   const pickTextLayout = (value: TextLayout) => {
     setTextLayoutState(value);
     setTextLayout(value);
@@ -157,6 +175,11 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
   const pickComicLayout = (value: ComicLayout) => {
     setComicLayoutState(value);
     setComicLayout(value);
+    notifyPreferenceChanged();
+  };
+  const pickComicDirection = (value: ComicDirection) => {
+    setComicDirectionState(value);
+    setComicDirection(value);
     notifyPreferenceChanged();
   };
   const pickTxtLayout = (value: TxtLayout) => {
@@ -237,6 +260,23 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             ))}
           </div>
         </div>
+        <div className="settings-row">
+          <span className="settings-label">字体</span>
+          <div className="settings-options" role="radiogroup" aria-label="正文字体">
+            {(Object.keys(READ_FONT_LABEL) as ReadFont[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={readFont === value}
+                className={`settings-option${readFont === value ? " active" : ""}`}
+                onClick={() => pickReadFont(value)}
+              >
+                {READ_FONT_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
         <p className="settings-hint">适用于文字书和纯文本，调整后立即生效。</p>
       </section>
 
@@ -294,6 +334,23 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
           </div>
         </div>
         <div className="settings-row">
+          <span className="settings-label">漫画方向</span>
+          <div className="settings-options" role="radiogroup" aria-label="漫画翻页方向">
+            {(Object.keys(COMIC_DIRECTION_LABEL) as ComicDirection[]).map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={comicDirection === value}
+                className={`settings-option${comicDirection === value ? " active" : ""}`}
+                onClick={() => pickComicDirection(value)}
+              >
+                {COMIC_DIRECTION_LABEL[value]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="settings-row">
           <span className="settings-label">纯文本</span>
           <div className="settings-options" role="radiogroup" aria-label="纯文本显示方式">
             {(Object.keys(TXT_LAYOUT_LABEL) as TxtLayout[]).map((value) => (
@@ -310,7 +367,9 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             ))}
           </div>
         </div>
-        <p className="settings-hint">也可以在阅读器底部的工具栏里临时切换。</p>
+        <p className="settings-hint">
+          也可以在阅读器底部的工具栏里临时切换。漫画方向选“从右往左”时，左右点击翻页与方向键会一并反过来，双页按日漫顺序排布。
+        </p>
       </section>
 
       <section className="settings-group">

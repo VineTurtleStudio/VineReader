@@ -7,11 +7,28 @@ import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
 import { ArchiveStage } from "../stages/ArchiveStage";
 import { TxtStage } from "../stages/TxtStage";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnnotationPanel } from "../components/AnnotationPanel";
 import { MetadataPanel } from "../components/MetadataPanel";
+import { CHROME_TOGGLE_EVENT } from "../lib/readerChrome";
+import { isTauri } from "../lib/tauri";
 import type { ThemeMode } from "../lib/settings";
 
 type Panel = "none" | "annotations" | "metadata";
+
+/** 切换当前窗口全屏；返回切换后的状态，失败或无桌面环境时返回 null。 */
+async function toggleWindowFullscreen(): Promise<boolean | null> {
+  if (!isTauri()) return null;
+  try {
+    const win = getCurrentWindow();
+    const current = await win.isFullscreen();
+    const next = !current;
+    await win.setFullscreen(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
 
 interface ReaderPageProps {
   book: BookMeta | null;
@@ -39,11 +56,37 @@ export function ReaderPage({
   const [fraction, setFraction] = useState(0);
   /** 拖动进度条时的临时进度（0–1）；松开后再真正跳转。 */
   const [scrub, setScrub] = useState<number | null>(null);
+  /** 沉浸模式：隐藏侧栏、顶部工具栏与阶段底栏，只留阅读区域。 */
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const chromeHiddenRef = useRef(chromeHidden);
+  chromeHiddenRef.current = chromeHidden;
   const foliateViewRef = useRef<FoliateViewHandle | null>(null);
   const navRef = useRef<StageNav | null>(null);
 
+  // 点击页面中间切换沉浸模式；进入沉浸时收起右侧面板，避免遮挡正文。
+  useEffect(() => {
+    const onToggleChrome = () => setChromeHidden((hidden) => !hidden);
+    window.addEventListener(CHROME_TOGGLE_EVENT, onToggleChrome);
+    return () => window.removeEventListener(CHROME_TOGGLE_EVENT, onToggleChrome);
+  }, []);
+
+  useEffect(() => {
+    if (chromeHidden) setPanel("none");
+  }, [chromeHidden]);
+
+  // 同步窗口初始全屏状态（例如通过系统按钮进入全屏）。
+  useEffect(() => {
+    if (!isTauri()) return;
+    void getCurrentWindow()
+      .isFullscreen()
+      .then(setFullscreen)
+      .catch(() => {});
+  }, []);
+
   // 键盘翻页：方向键、PageUp/PageDown、空格 / Shift+空格；
-  // Home / End 跳到书首 / 书尾。焦点在输入控件或按钮上时不拦截，避免打断输入与按钮激活。
+  // Home / End 跳到书首 / 书尾；Esc 退出沉浸或关闭面板；F11 切换全屏。
+  // 焦点在输入控件或按钮上时不拦截，避免打断输入与按钮激活。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target;
@@ -56,6 +99,22 @@ export function ReaderPage({
       }
       const isSpace = e.key === " ";
       if (isSpace && target instanceof HTMLButtonElement) return;
+      if (e.key === "F11") {
+        e.preventDefault();
+        void toggleWindowFullscreen().then((next) => {
+          if (next !== null) setFullscreen(next);
+        });
+        return;
+      }
+      if (e.key === "Escape") {
+        if (chromeHiddenRef.current) {
+          e.preventDefault();
+          setChromeHidden(false);
+        } else {
+          setPanel("none");
+        }
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const rtl = navRef.current?.isRtl?.() ?? false;
       if (e.key === "ArrowLeft") {
@@ -107,6 +166,7 @@ export function ReaderPage({
     setPanel("none");
     setFraction(0);
     setScrub(null);
+    setChromeHidden(false);
   }, [book?.id]);
 
   if (!book) {
@@ -118,7 +178,17 @@ export function ReaderPage({
   }
 
   return (
-    <main className="page reader-page">
+    <main className={`page reader-page${chromeHidden ? " is-immersive" : ""}`}>
+      {chromeHidden && (
+        <button
+          type="button"
+          className="immersive-exit"
+          title="显示工具栏（Esc）"
+          onClick={() => setChromeHidden(false)}
+        >
+          显示工具栏
+        </button>
+      )}
       <div className="reader-toolbar">
         <button type="button" className="nav-btn" onClick={onBack}>
           ← 返回书架
@@ -142,6 +212,28 @@ export function ReaderPage({
           onClick={() => togglePanel("metadata")}
         >
           书籍信息
+        </button>
+        <button
+          type="button"
+          className="nav-btn"
+          aria-pressed={chromeHidden}
+          title="隐藏工具栏（也可以点击页面中间切换，Esc 退出）"
+          onClick={() => setChromeHidden(true)}
+        >
+          沉浸
+        </button>
+        <button
+          type="button"
+          className="nav-btn"
+          aria-pressed={fullscreen}
+          title="切换全屏（F11）"
+          onClick={() => {
+            void toggleWindowFullscreen().then((next) => {
+              if (next !== null) setFullscreen(next);
+            });
+          }}
+        >
+          {fullscreen ? "退出全屏" : "全屏"}
         </button>
       </div>
       <div className="reader-progressbar">

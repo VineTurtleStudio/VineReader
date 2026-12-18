@@ -6,12 +6,15 @@ import { call, isTauri } from "../lib/tauri";
 import { coverSrc } from "../lib/reader";
 import { exportLibrary, importLibrary } from "../lib/backup";
 import { exportDiagnostic } from "../lib/diagnostics";
-import { addPaths, deleteBook } from "../lib/books";
+import { addPaths, deleteBook, markBookReadState } from "../lib/books";
 import {
   filterAndSort,
   GROUP_OPTIONS,
+  isBookFinished,
+  READ_STATUS_OPTIONS,
   SORT_OPTIONS,
   type FormatGroup,
+  type ReadStatus,
   type SortKey,
 } from "../lib/libraryQuery";
 import type { BookMeta } from "../types/book";
@@ -25,6 +28,8 @@ interface ShelfPageProps {
   /** 在线阅读远程书籍（不加入书架）。 */
   onReadOnline: (book: BookMeta) => void;
   onRefresh: () => Promise<void>;
+  /** 标记已读 / 未读后只更新内存中的进度，避免重拉整库。 */
+  onReadStateChange?: (bookId: string, progress: number) => void;
 }
 
 /** 后端 `import-progress` 事件负载。 */
@@ -57,10 +62,11 @@ interface ShelfCardProps {
   book: BookMeta;
   onOpen: (book: BookMeta) => void;
   onRemove: (book: BookMeta) => void;
+  onToggleRead: (book: BookMeta) => void;
 }
 
 /** 书架单条卡片；封面加载失败时回退首字占位，避免破裂图标。 */
-function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
+function ShelfCard({ book, onOpen, onRemove, onToggleRead }: ShelfCardProps) {
   const [coverError, setCoverError] = useState(false);
   const src = !coverError ? coverSrc(book.coverPath) : null;
   const open = () => {
@@ -124,6 +130,21 @@ function ShelfCard({ book, onOpen, onRemove }: ShelfCardProps) {
       <div className="shelf-card-actions">
         <button
           type="button"
+          className="shelf-read-toggle"
+          aria-label={
+            isBookFinished(book)
+              ? `将《${book.title}》标记为未读`
+              : `将《${book.title}》标记为已读完`
+          }
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleRead(book);
+          }}
+        >
+          {isBookFinished(book) ? "设为未读" : "标记已读"}
+        </button>
+        <button
+          type="button"
           className="anno-remove"
           aria-label={`从书库移除《${book.title}》`}
           onClick={(e) => {
@@ -144,11 +165,13 @@ export function ShelfPage({
   onOpenBook,
   onReadOnline,
   onRefresh,
+  onReadStateChange,
 }: ShelfPageProps) {
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [keyword, setKeyword] = useState("");
   const [group, setGroup] = useState<FormatGroup>("all");
+  const [status, setStatus] = useState<ReadStatus>("all");
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -168,7 +191,7 @@ export function ShelfPage({
   const booksRef = useRef(books);
   booksRef.current = books;
 
-  const visible = filterAndSort(books, { keyword, group, sort });
+  const visible = filterAndSort(books, { keyword, group, status, sort });
   const hasMore = limit < visible.length;
   const importBusy = scanning || importingFiles;
   const importTotal = progress?.phase === "ingesting" ? progress.total : 0;
@@ -198,7 +221,7 @@ export function ShelfPage({
   // 筛选 / 排序 / 关键词变化时重置分批。
   useEffect(() => {
     setLimit(PAGE_SIZE);
-  }, [keyword, group, sort]);
+  }, [keyword, group, status, sort]);
 
   // 返回书架时恢复离开前的滚动位置；等当前批次渲染完成后再设置，避免高度不足被截断。
   useEffect(() => {
@@ -373,6 +396,26 @@ export function ShelfPage({
     }
   };
 
+  const toggleBookRead = async (book: BookMeta) => {
+    if (!isTauri()) {
+      setError("此功能仅桌面端可用。");
+      return;
+    }
+    const nextRead = !isBookFinished(book);
+    setError(null);
+    try {
+      await markBookReadState(book.id, nextRead);
+      setNotice(
+        nextRead
+          ? `已将《${book.title}》标记为已读完`
+          : `已将《${book.title}》设为未读`,
+      );
+      onReadStateChange?.(book.id, nextRead ? 1 : 0);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const pickAndScan = async () => {
     if (!isTauri()) {
       setError("此功能仅桌面端可用。");
@@ -498,6 +541,18 @@ export function ShelfPage({
         </select>
         <select
           className="shelf-select"
+          value={status}
+          onChange={(e) => setStatus(e.target.value as ReadStatus)}
+          aria-label="按阅读状态筛选"
+        >
+          {READ_STATUS_OPTIONS.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <select
+          className="shelf-select"
           value={sort}
           onChange={(e) => setSort(e.target.value as SortKey)}
           aria-label="排序方式"
@@ -559,6 +614,7 @@ export function ShelfPage({
               book={book}
               onOpen={onOpenBook}
               onRemove={removeBook}
+              onToggleRead={toggleBookRead}
             />
           ))}
           {hasMore && <div ref={sentinelRef} aria-hidden="true" />}

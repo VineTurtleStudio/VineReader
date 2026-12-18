@@ -6,10 +6,14 @@ export type FormatGroup = "all" | "text" | "comic" | "pdf" | "txt";
 /** 书架排序键。 */
 export type SortKey = "recent" | "title" | "author" | "progress";
 
+/** 阅读状态筛选：全部 / 未读 / 在读 / 已读完。 */
+export type ReadStatus = "all" | "unread" | "reading" | "finished";
+
 /** 检索 / 筛选 / 排序的入参快照。 */
 export interface ShelfQuery {
   keyword: string;
   group: FormatGroup;
+  status: ReadStatus;
   sort: SortKey;
 }
 
@@ -35,6 +39,18 @@ export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: "progress", label: "阅读进度" },
 ];
 
+export const READ_STATUS_OPTIONS: Array<{ value: ReadStatus; label: string }> = [
+  { value: "all", label: "全部状态" },
+  { value: "unread", label: "未读" },
+  { value: "reading", label: "在读" },
+  { value: "finished", label: "已读完" },
+];
+
+/** 进度达到 99% 视为已读完（含手动标记已读）。 */
+export function isBookFinished(book: BookMeta): boolean {
+  return book.progress >= 0.99;
+}
+
 /** 判断某格式是否属于指定分组；`all` 恒为真。 */
 export function matchesGroup(format: string, group: FormatGroup): boolean {
   if (group === "all") return true;
@@ -51,6 +67,15 @@ function matchesKeyword(book: BookMeta, keyword: string): boolean {
   return haystack.includes(kw);
 }
 
+/** 阅读状态是否匹配：已读完优先（含手动标记），其余按进度区分未读 / 在读。 */
+function matchesStatus(book: BookMeta, status: ReadStatus): boolean {
+  if (status === "all") return true;
+  if (isBookFinished(book)) return status === "finished";
+  if (status === "finished") return false;
+  const started = book.progress > 0.001;
+  return status === "reading" ? started : !started;
+}
+
 const collator = new Intl.Collator("zh-Hans-CN", {
   numeric: true,
   sensitivity: "base",
@@ -63,7 +88,10 @@ function compareTitle(a: BookMeta, b: BookMeta): number {
 /** 按查询条件过滤并排序；返回新数组，不改动入参。 */
 export function filterAndSort(books: BookMeta[], query: ShelfQuery): BookMeta[] {
   const filtered = books.filter(
-    (b) => matchesKeyword(b, query.keyword) && matchesGroup(b.format, query.group),
+    (b) =>
+      matchesKeyword(b, query.keyword) &&
+      matchesGroup(b.format, query.group) &&
+      matchesStatus(b, query.status),
   );
 
   const sorted = [...filtered];

@@ -13,3 +13,8 @@ export async function deleteBook(bookId: string): Promise<void> {
 export async function addPaths(paths: string[]): Promise<BookMeta[]> {
   return call<BookMeta[]>("add_paths", { paths });
 }
+
+/** 手动标记已读（进度置 1）或未读（进度置 0），不改动最近阅读时间与源文件。 */
+export async function markBookReadState(bookId: string, read: boolean): Promise<void> {
+  return call("mark_book_read_state", { bookId, read });
+}

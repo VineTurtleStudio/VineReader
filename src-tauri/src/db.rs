@@ -528,6 +528,18 @@ impl DbState {
         .map_err(|e| e.to_string())
     }
 
+    /// 手动标记已读（进度置 1）或未读（进度置 0）；不改变最近阅读时间，避免书架顺序跳动。
+    pub fn set_read_state(&self, book_id: &str, read: bool) -> Result<(), String> {
+        let progress = if read { 1.0 } else { 0.0 };
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET progress = ?2 WHERE id = ?1",
+            (book_id, progress),
+        )
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+    }
+
     /// 记录某本书最近一次打开 / 阅读时间；仅改本地库，不动源文件。
     pub fn mark_read(&self, book_id: &str) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -596,7 +608,26 @@ impl DbState {
         Ok(false)
     }
 
-    /// 读取某一条书库记录。
+    /// 清理历史元数据里被转义或原样带上的 CDATA 包裹，避免书架上出现 `<![CDATA[...]]>`。
+fn clean_title(raw: &str) -> String {
+    let mut text = raw.trim();
+    loop {
+        let next = if let Some(inner) = text.strip_prefix("<![CDATA[") {
+            inner.strip_suffix("]]>")
+        } else if let Some(inner) = text.strip_prefix("&lt;![CDATA[") {
+            inner.strip_suffix("]]&gt;")
+        } else {
+            None
+        };
+        match next {
+            Some(inner) => text = inner.trim(),
+            None => break,
+        }
+    }
+    text.to_string()
+}
+
+/// 读取某一条书库记录。
     pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
@@ -626,7 +657,10 @@ impl DbState {
             })
             .optional()
             .map_err(|e| e.to_string())?;
-        Ok(row)
+        Ok(row.map(|mut entry| {
+            entry.title = Self::clean_title(&entry.title);
+            entry
+        }))
     }
 
     /// 合并保存书籍内嵌元数据（不覆盖已有字段的空值），返回更新后的条目。
@@ -705,7 +739,8 @@ impl DbState {
             .map_err(|e| e.to_string())?;
 
         let mut entries = Vec::new();
-        for row in rows.flatten() {
+        for mut row in rows.flatten() {
+            row.title = Self::clean_title(&row.title);
             entries.push(row);
         }
         Ok(entries)

@@ -6,12 +6,16 @@ import { reportOpenFailure } from "../lib/diagnostics";
 import { StageError } from "../components/StageError";
 import {
   TXT_LAYOUT_LABEL,
+  getReadFont,
   getReadFontSize,
   getReadLineHeight,
   getTxtLayout,
+  readFontStack,
   setTxtLayout,
+  type ReadFont,
   type TxtLayout,
 } from "../lib/settings";
+import { dispatchChromeToggle } from "../lib/readerChrome";
 import type { StageNav } from "../types/view";
 
 interface TxtStageProps {
@@ -47,6 +51,7 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
   const [loaded, setLoaded] = useState(BATCH);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
+  const [font, setFont] = useState<ReadFont>(getReadFont);
   const [layout, setLayout] = useState<TxtLayout>(getTxtLayout);
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [page, setPage] = useState(0);
@@ -70,6 +75,7 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
     const onPreferenceChanged = () => {
       setFontSize(getReadFontSize());
       setLineHeight(getReadLineHeight());
+      setFont(getReadFont());
       setLayout(getTxtLayout());
     };
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
@@ -272,14 +278,18 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
     setTxtLayout(nextLayout);
   };
 
-  // 翻页模式下点击正文左右两侧翻页；有选区或连续滚动模式时忽略。
+  // 点击页面中间切换工具栏；翻页模式下点击左右两侧翻页，有选区时忽略。
   const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (layoutRef.current !== "paged") return;
     if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
     if (window.getSelection()?.toString().trim()) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+      dispatchChromeToggle();
+      return;
+    }
+    if (layoutRef.current !== "paged") return;
     if (ratio < 1 / 3) prev();
     else if (ratio > 2 / 3) next();
   };
@@ -313,6 +323,7 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
               style={{
                 fontSize: `${fontSize}px`,
                 lineHeight,
+                fontFamily: readFontStack(font),
                 ...(paged && size.w > 0 ? { columnWidth: `${pageWidth()}px` } : {}),
               }}
             >

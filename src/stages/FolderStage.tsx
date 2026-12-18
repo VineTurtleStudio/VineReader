@@ -9,10 +9,13 @@ import type { StageNav } from "../types/view";
 import { useImageZoom } from "../lib/useImageZoom";
 import {
   COMIC_LAYOUT_LABEL,
+  getComicDirection,
   getComicLayout,
   setComicLayout,
+  type ComicDirection,
   type ComicLayout,
 } from "../lib/settings";
+import { dispatchChromeToggle } from "../lib/readerChrome";
 
 const COMIC_LAYOUTS: ComicLayout[] = ["single", "double", "scroll"];
 
@@ -48,6 +51,8 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   const [error, setError] = useState<string | null>(null);
   const [listing, setListing] = useState(true);
   const [layout, setLayout] = useState<ComicLayout>(getComicLayout);
+  const [direction, setDirection] = useState<ComicDirection>(getComicDirection);
+  const rtl = direction === "rtl";
   /** 缓存命中后触发重渲染的内部计数。 */
   const [, setTick] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -101,10 +106,15 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
         ? [index, index + 1].filter((i) => i >= 0 && i < images.length)
         : [index].filter((i) => i >= 0 && i < images.length);
   const step = layout === "double" ? 2 : 1;
+  // 双页模式下，日漫从右往左看：当前页排在右侧、下一页排在左侧。
+  const displayed = layout === "double" && rtl ? [...visible].reverse() : visible;
 
-  // 设置页修改漫画 / 图集显示方式后即时切换。
+  // 设置页修改漫画 / 图集显示方式或翻页方向后即时切换。
   useEffect(() => {
-    const onPreferenceChanged = () => setLayout(getComicLayout());
+    const onPreferenceChanged = () => {
+      setLayout(getComicLayout());
+      setDirection(getComicDirection());
+    };
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
     return () => window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
   }, []);
@@ -258,6 +268,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     onNavReady?.({
       prev,
       next,
+      isRtl: () => rtl,
       goToFraction: (frac) => {
         if (layout === "scroll") {
           const el = scrollRef.current;
@@ -275,23 +286,28 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     });
     return () => onNavReady?.(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onNavReady, images.length, step, layout]);
+  }, [onNavReady, images.length, step, layout, rtl]);
 
   const changeLayout = (nextLayout: ComicLayout) => {
     setLayout(nextLayout);
     setComicLayout(nextLayout);
   };
 
-  // 翻页模式下点击画布左右两侧翻页。
+  // 单击页面中间切换工具栏；翻页模式下左右两侧按阅读方向翻页，纵向滚动模式仅响应中间点击。
   const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (layout === "scroll") return;
     if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
     if (window.getSelection()?.toString().trim()) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (e.clientX - rect.left) / rect.width;
-    if (ratio < 1 / 3) prev();
-    else if (ratio > 2 / 3) next();
+    if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+      dispatchChromeToggle();
+      return;
+    }
+    if (layout === "scroll") return;
+    const wantsNext = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+    if (wantsNext) next();
+    else prev();
   };
 
   return (
@@ -315,6 +331,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
               ref={scrollRef}
               className="stage-canvas stage-canvas--scroll"
               onScroll={handleScroll}
+              onClick={onCanvasClick}
             >
               {images.map((path, i) => {
                 const url = urlCache.current.get(path);
@@ -333,7 +350,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
             <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}
               onClick={onCanvasClick}
             >
-              {visible.map((i) => {
+              {displayed.map((i) => {
                 const path = images[i];
                 const url = urlCache.current.get(path);
                 return url ? (

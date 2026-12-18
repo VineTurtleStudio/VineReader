@@ -404,6 +404,16 @@ fn update_progress(
     state.set_progress(&book_id, progress)
 }
 
+/// 手动标记书籍已读 / 未读；只改本地进度，不动源文件与最近阅读时间。
+#[tauri::command]
+fn mark_book_read_state(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    read: bool,
+) -> Result<(), String> {
+    state.set_read_state(&book_id, read)
+}
+
 /// 列出某本书的本地批注（书签 / 高亮 / 笔记）。
 #[tauri::command]
 fn list_annotations(
@@ -1001,6 +1011,7 @@ pub fn run() {
             save_cover,
             update_progress,
             touch_book_read,
+            mark_book_read_state,
             list_annotations,
             upsert_annotation,
             delete_annotation,

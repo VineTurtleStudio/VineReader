@@ -30,6 +30,22 @@
   color-scheme: dark;
 }
 
+/* 护眼（羊皮纸）：降低蓝光与纯白底反差，长时间阅读更柔和。 */
+[data-theme="sepia"] {
+  --bg: #f4ecd8;
+  --surface: #fbf5e6;
+  --surface-2: #ebe0c6;
+  --text: #3b3022;
+  --text-muted: #7a6a55;
+  --line: #d9ccb0;
+  --accent: #8a6d3b;
+  --accent-strong: #6d5328;
+  --shadow: 0 6px 20px rgba(90, 70, 35, 0.12);
+  --scrollbar-thumb: rgba(90, 70, 35, 0.24);
+  --scrollbar-thumb-hover: rgba(90, 70, 35, 0.42);
+  color-scheme: light;
+}
+
 /* 高对比：纯黑白底、强边框、深青蓝强调，弱化阴影。 */
 [data-theme="contrast"] {
   --bg: #ffffff;

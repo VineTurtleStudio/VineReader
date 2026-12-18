@@ -10,7 +10,9 @@ const THEME_KEY = "vinereader.theme";
 const TEXT_LAYOUT_KEY = "vinereader.layout-text";
 const PDF_LAYOUT_KEY = "vinereader.layout-pdf";
 const COMIC_LAYOUT_KEY = "vinereader.layout-comic";
+const COMIC_DIRECTION_KEY = "vinereader.comic-direction";
 const TXT_LAYOUT_KEY = "vinereader.layout-txt";
+const READ_FONT_KEY = "vinereader.read-font";
 
 /** 文字书（EPUB / MOBI / FB2 等）显示方式：单栏翻页 / 双栏翻页 / 连续滚动。 */
 export type TextLayout = "single" | "spread" | "scroll";
@@ -20,6 +22,12 @@ export type PdfLayout = "page" | "width" | "spread";
 
 /** 漫画 / 图集显示方式：单页 / 双页 / 纵向连续滚动。 */
 export type ComicLayout = "single" | "double" | "scroll";
+
+/** 漫画 / 图集翻页方向：从左往右（常规）/ 从右往左（日漫）。 */
+export type ComicDirection = "ltr" | "rtl";
+
+/** 文字书正文字体：无衬线 / 衬线。 */
+export type ReadFont = "sans" | "serif";
 
 /** 纯文本显示方式：翻页 / 连续滚动。 */
 export type TxtLayout = "paged" | "scroll";
@@ -47,6 +55,24 @@ export const TXT_LAYOUT_LABEL: Record<TxtLayout, string> = {
   paged: "翻页",
   scroll: "连续滚动",
 };
+
+export const COMIC_DIRECTION_LABEL: Record<ComicDirection, string> = {
+  ltr: "从左往右",
+  rtl: "从右往左",
+};
+
+export const READ_FONT_LABEL: Record<ReadFont, string> = {
+  sans: "无衬线",
+  serif: "衬线",
+};
+
+/** 各字体的系统字体栈；不内置字体文件，避免增加安装包体积。 */
+export function readFontStack(font: ReadFont): string {
+  if (font === "serif") {
+    return '"Source Han Serif SC", "Noto Serif CJK SC", "Songti SC", SimSun, serif';
+  }
+  return '"PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+}
 
 /** 通用读取：值不在合法集合内时回退默认。 */
 function readEnum<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
@@ -107,11 +133,31 @@ export function setTxtLayout(value: TxtLayout): void {
   writeEnum(TXT_LAYOUT_KEY, value);
 }
 
-/** 主题模式：浅色 / 深色 / 跟随系统 / 高对比。 */
-export type ThemeMode = "light" | "dark" | "auto" | "contrast";
+/** 读取漫画翻页方向；默认从左往右。 */
+export function getComicDirection(): ComicDirection {
+  return readEnum(COMIC_DIRECTION_KEY, ["ltr", "rtl"] as const, "ltr");
+}
 
-/** 解析后的实际主题；高对比独立成档，供正文配色与变量取用。 */
-export type ResolvedTheme = "light" | "dark" | "contrast";
+/** 持久化漫画翻页方向。 */
+export function setComicDirection(value: ComicDirection): void {
+  writeEnum(COMIC_DIRECTION_KEY, value);
+}
+
+/** 读取正文字体；默认无衬线。 */
+export function getReadFont(): ReadFont {
+  return readEnum(READ_FONT_KEY, ["sans", "serif"] as const, "sans");
+}
+
+/** 持久化正文字体。 */
+export function setReadFont(value: ReadFont): void {
+  writeEnum(READ_FONT_KEY, value);
+}
+
+/** 主题模式：浅色 / 深色 / 护眼 / 跟随系统 / 高对比。 */
+export type ThemeMode = "light" | "dark" | "sepia" | "auto" | "contrast";
+
+/** 解析后的实际主题；高对比与护眼独立成档，供正文配色与变量取用。 */
+export type ResolvedTheme = "light" | "dark" | "sepia" | "contrast";
 
 /** 默认主题：跟随系统。 */
 const DEFAULT_THEME: ThemeMode = "auto";
@@ -190,7 +236,15 @@ export function setReadLineHeight(value: number): void {
 export function getTheme(): ThemeMode {
   try {
     const raw = localStorage.getItem(THEME_KEY);
-    if (raw === "light" || raw === "dark" || raw === "auto" || raw === "contrast") return raw;
+    if (
+      raw === "light" ||
+      raw === "dark" ||
+      raw === "sepia" ||
+      raw === "auto" ||
+      raw === "contrast"
+    ) {
+      return raw;
+    }
   } catch {
     // 读取失败回退默认。
   }
@@ -208,7 +262,9 @@ export function setTheme(mode: ThemeMode): void {
 
 /** 把主题模式解析成实际明暗 / 高对比；auto 跟随系统配色。 */
 export function resolveTheme(mode: ThemeMode): ResolvedTheme {
-  if (mode === "light" || mode === "dark" || mode === "contrast") return mode;
+  if (mode === "light" || mode === "dark" || mode === "sepia" || mode === "contrast") {
+    return mode;
+  }
   try {
     return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   } catch {

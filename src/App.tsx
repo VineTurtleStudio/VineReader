@@ -10,8 +10,8 @@ import { addPaths } from "./lib/books";
 import type { BookMeta } from "./types/book";
 import { getTheme, resolveTheme, setTheme, type ThemeMode } from "./lib/settings";
 
-/** 主题循环顺序：跟随系统 → 浅色 → 深色 → 高对比。 */
-const THEME_ORDER: ThemeMode[] = ["auto", "light", "dark", "contrast"];
+/** 主题循环顺序：跟随系统 → 浅色 → 护眼 → 深色 → 高对比。 */
+const THEME_ORDER: ThemeMode[] = ["auto", "light", "sepia", "dark", "contrast"];
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");
@@ -176,6 +176,16 @@ export default function App() {
 
   const backToShelf = () => setView("shelf");
 
+  // 手动标记已读 / 未读后只更新内存里的进度，避免为一张卡片重拉整个书库。
+  const handleReadState = useCallback((bookId: string, progress: number) => {
+    setBooks((prev) =>
+      prev.map((b) => (b.id === bookId ? { ...b, progress } : b)),
+    );
+    setCurrentBook((prev) =>
+      prev && prev.id === bookId ? { ...prev, progress } : prev,
+    );
+  }, []);
+
   return (
     <div className="app-shell">
       <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} theme={theme} onToggleTheme={cycleTheme} />
@@ -191,6 +201,7 @@ export default function App() {
             onOpenBook={openBook}
             onReadOnline={openBook}
             onRefresh={refreshBooks}
+            onReadStateChange={handleReadState}
           />
         </div>
         {view === "settings" ? (
