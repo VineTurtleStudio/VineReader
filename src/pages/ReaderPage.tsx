@@ -7,6 +7,8 @@ import { FolderStage } from "../stages/FolderStage";
 import { PdfStage } from "../stages/PdfStage";
 import { ArchiveStage } from "../stages/ArchiveStage";
 import { TxtStage } from "../stages/TxtStage";
+import { DocumentStage } from "../stages/DocumentStage";
+import { isDocumentFormat } from "../lib/documents";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnnotationPanel } from "../components/AnnotationPanel";
 import { MetadataPanel } from "../components/MetadataPanel";
@@ -322,6 +324,16 @@ export function ReaderPage({
               key={book.id}
               book={book}
               onCoverSaved={onCoverSaved}
+              onProgress={handleProgress}
+              onDirectionResolved={setStageAutoRtl}
+              onNavReady={(nav) => {
+                navRef.current = nav;
+              }}
+            />
+          ) : isDocumentFormat(book.format) ? (
+            <DocumentStage
+              key={book.id}
+              book={book}
               onProgress={handleProgress}
               onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {

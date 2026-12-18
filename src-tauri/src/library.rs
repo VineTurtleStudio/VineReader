@@ -140,6 +140,12 @@ pub fn detect_format(path: &Path) -> Option<&'static str> {
         "fb2" | "fbz" => Some("fb2"),
         "txt" => Some("txt"),
         "pdf" => Some("pdf"),
+        // 文档 / 网页类：前端统一转换为安全 HTML 后排入文档阶段阅读。
+        "md" | "markdown" | "mdown" | "mkd" => Some("markdown"),
+        "html" | "htm" | "xhtml" | "xht" => Some("html"),
+        "rtf" => Some("rtf"),
+        "docx" => Some("docx"),
+        "odt" => Some("odt"),
         "cbz" | "zip" => Some("cbz"),
         "cbr" | "rar" => Some("cbr"),
         "cb7" | "7z" => Some("cb7"),

@@ -1,7 +1,7 @@
 import type { BookMeta } from "../types/book";
 
-/** 格式分组：文字书 / 漫画图集 / PDF / 纯文本。 */
-export type FormatGroup = "all" | "text" | "comic" | "pdf" | "txt";
+/** 格式分组：文字书 / 漫画图集 / PDF / 纯文本 / 文档。 */
+export type FormatGroup = "all" | "text" | "comic" | "pdf" | "txt" | "doc";
 
 /** 书架排序键。 */
 export type SortKey = "recent" | "title" | "author" | "progress";
@@ -22,6 +22,7 @@ const GROUP_FORMATS: Record<Exclude<FormatGroup, "all">, string[]> = {
   comic: ["folder", "cbz", "cbt", "cb7", "cbr"],
   pdf: ["pdf"],
   txt: ["txt"],
+  doc: ["markdown", "html", "rtf", "docx", "odt"],
 };
 
 export const GROUP_OPTIONS: Array<{ value: FormatGroup; label: string }> = [
@@ -30,6 +31,7 @@ export const GROUP_OPTIONS: Array<{ value: FormatGroup; label: string }> = [
   { value: "comic", label: "漫画 / 图集" },
   { value: "pdf", label: "PDF" },
   { value: "txt", label: "纯文本" },
+  { value: "doc", label: "文档 / 网页" },
 ];
 
 export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [

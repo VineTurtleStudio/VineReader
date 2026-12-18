@@ -27,6 +27,8 @@
 | Rust `zip` crate | 压缩包读写，支持 AES / ZipCrypto | MIT | 用于加密 CBZ / 压缩包口令解压 |
 | Rust `tar` crate | TAR / CBT 归档条目读取（纯 Rust） | MIT / Apache-2.0 | 一期无口令；条目按需内存交付 |
 | sevenz-rust2 | CB7 / 7z 容器纯 Rust 解码（LZMA/LZMA2 / AES-256） | Apache-2.0 | 已裁剪多余编解码特性，release 包体增量约 0.2MB；min Rust 1.93 |
+| quick-xml | DOCX / ODT 文档 XML 解析 | MIT | 纯 Rust；用于提取正文、标题、列表与表格 |
+| winreg | Windows 当前用户文件关联读写 | MIT | 仅 Windows 目标，写 HKCU 不请求管理员权限 |
 
 ## 预留（二期或按需接入，接入前核对许可证）
 

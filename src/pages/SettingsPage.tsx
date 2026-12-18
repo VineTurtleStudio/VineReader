@@ -42,6 +42,7 @@ import {
   type OpenFailureEntry,
 } from "../lib/diagnostics";
 import { isTauri } from "../lib/tauri";
+import { FileAssociationPanel } from "../components/FileAssociationPanel";
 
 interface SettingsPageProps {
   /** 当前主题模式，受控由 App 持有。 */
@@ -52,6 +53,17 @@ interface SettingsPageProps {
   onLibraryChanged?: () => void;
 }
 
+type SettingsSection = "general" | "typography" | "display" | "associations" | "sources" | "diagnostics";
+
+const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; hint: string }> = [
+  { id: "general", label: "常规", hint: "主题与联网" },
+  { id: "typography", label: "阅读排版", hint: "字号、行距、字体" },
+  { id: "display", label: "阅读显示", hint: "翻页及各格式布局" },
+  { id: "associations", label: "文件关联", hint: "自动接管打开格式" },
+  { id: "sources", label: "导入来源", hint: "已导入的文件夹" },
+  { id: "diagnostics", label: "诊断记录", hint: "打开失败与导出" },
+];
+
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "auto", label: "跟随系统" },
   { value: "light", label: "浅色" },
@@ -60,16 +72,16 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
   { value: "contrast", label: "高对比" },
 ];
 
-/** 统一设置页：收拢主题、文字排版与在线校对开关；偏好写入本地存储。 */
+/** 统一设置页：左侧分类小页面，每个功能组只展示自己的选项，偏好写入本地存储。 */
 export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: SettingsPageProps) {
+  const [section, setSection] = useState<SettingsSection>("general");
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const [readFont, setReadFontState] = useState<ReadFont>(getReadFont);
   const [textLayout, setTextLayoutState] = useState<TextLayout>(getTextLayout);
   const [pdfLayout, setPdfLayoutState] = useState<PdfLayout>(getPdfLayout);
   const [comicLayout, setComicLayoutState] = useState<ComicLayout>(getComicLayout);
-  const [comicDirection, setComicDirectionState] =
-    useState<ComicDirection>(getComicDirection);
+  const [comicDirection, setComicDirectionState] = useState<ComicDirection>(getComicDirection);
   const [txtLayout, setTxtLayoutState] = useState<TxtLayout>(getTxtLayout);
   const [online, setOnline] = useState(isOnlineMetadataEnabled);
   const [sources, setSources] = useState<SourceEntry[]>([]);
@@ -199,261 +211,300 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
     window.dispatchEvent(new Event("vinereader:preference-changed"));
   }
 
+  const currentMeta = SETTINGS_SECTIONS.find((item) => item.id === section);
+
   return (
     <div className="settings-page">
-      <header className="page-head">
+      <header className="page-head settings-head">
         <div>
           <h1 className="page-title">设置</h1>
           <p className="page-sub">外观、阅读和本地数据</p>
         </div>
       </header>
 
-      <section className="settings-group">
-        <h2 className="settings-subtitle">主题</h2>
-        <div className="settings-options" role="radiogroup" aria-label="主题">
-          {THEME_OPTIONS.map((option) => (
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="设置分类">
+          {SETTINGS_SECTIONS.map((item) => (
             <button
-              key={option.value}
+              key={item.id}
               type="button"
-              role="radio"
-              aria-checked={theme === option.value}
-              className={`settings-option${theme === option.value ? " active" : ""}`}
-              onClick={() => onThemeChange(option.value)}
+              className={`settings-nav-item${section === item.id ? " active" : ""}`}
+              aria-current={section === item.id ? "page" : undefined}
+              onClick={() => setSection(item.id)}
             >
-              {option.label}
+              <span className="settings-nav-label">{item.label}</span>
+              <span className="settings-nav-hint">{item.hint}</span>
             </button>
           ))}
-        </div>
-      </section>
+        </nav>
 
-      <section className="settings-group">
-        <h2 className="settings-subtitle">阅读排版</h2>
-        <div className="settings-row">
-          <span className="settings-label">字号</span>
-          <div className="settings-options">
-            {FONT_SIZE_STEPS.map((px) => (
-              <button
-                key={px}
-                type="button"
-                className={`settings-option${fontSize === px ? " active" : ""}`}
-                aria-pressed={fontSize === px}
-                onClick={() => pickFont(px)}
-              >
-                {px}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">行距</span>
-          <div className="settings-options">
-            {LINE_HEIGHT_STEPS.map((value) => (
-              <button
-                key={value}
-                type="button"
-                className={`settings-option${lineHeight === value ? " active" : ""}`}
-                aria-pressed={lineHeight === value}
-                onClick={() => pickLine(value)}
-              >
-                {value.toFixed(1)}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">字体</span>
-          <div className="settings-options" role="radiogroup" aria-label="正文字体">
-            {(Object.keys(READ_FONT_LABEL) as ReadFont[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={readFont === value}
-                className={`settings-option${readFont === value ? " active" : ""}`}
-                onClick={() => pickReadFont(value)}
-              >
-                {READ_FONT_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="settings-hint">适用于文字书和纯文本，调整后立即生效。</p>
-      </section>
+        <div className="settings-content">
+          <h2 className="settings-section-title">{currentMeta?.label}</h2>
 
-      <section className="settings-group">
-        <h2 className="settings-subtitle">阅读显示</h2>
-        <div className="settings-row">
-          <span className="settings-label">文字书</span>
-          <div className="settings-options" role="radiogroup" aria-label="文字书显示方式">
-            {(Object.keys(TEXT_LAYOUT_LABEL) as TextLayout[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={textLayout === value}
-                className={`settings-option${textLayout === value ? " active" : ""}`}
-                onClick={() => pickTextLayout(value)}
-              >
-                {TEXT_LAYOUT_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">PDF</span>
-          <div className="settings-options" role="radiogroup" aria-label="PDF 显示方式">
-            {(Object.keys(PDF_LAYOUT_LABEL) as PdfLayout[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={pdfLayout === value}
-                className={`settings-option${pdfLayout === value ? " active" : ""}`}
-                onClick={() => pickPdfLayout(value)}
-              >
-                {PDF_LAYOUT_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">漫画 / 图集</span>
-          <div className="settings-options" role="radiogroup" aria-label="漫画 / 图集显示方式">
-            {(Object.keys(COMIC_LAYOUT_LABEL) as ComicLayout[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={comicLayout === value}
-                className={`settings-option${comicLayout === value ? " active" : ""}`}
-                onClick={() => pickComicLayout(value)}
-              >
-                {COMIC_LAYOUT_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">漫画默认方向</span>
-          <div className="settings-options" role="radiogroup" aria-label="漫画默认翻页方向">
-            {(Object.keys(COMIC_DIRECTION_LABEL) as ComicDirection[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={comicDirection === value}
-                className={`settings-option${comicDirection === value ? " active" : ""}`}
-                onClick={() => pickComicDirection(value)}
-              >
-                {COMIC_DIRECTION_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="settings-row">
-          <span className="settings-label">纯文本</span>
-          <div className="settings-options" role="radiogroup" aria-label="纯文本显示方式">
-            {(Object.keys(TXT_LAYOUT_LABEL) as TxtLayout[]).map((value) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={txtLayout === value}
-                className={`settings-option${txtLayout === value ? " active" : ""}`}
-                onClick={() => pickTxtLayout(value)}
-              >
-                {TXT_LAYOUT_LABEL[value]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <p className="settings-hint">
-          也可以在阅读器底部的工具栏里临时切换。每本书会优先按文件内标记自动判断方向（EPUB / MOBI 书脊方向、ComicInfo 的 Manga / PageFlow），没有标记时漫画 / 图集使用这里的默认方向；单本书可在阅读器顶栏单独改，选择会记住。
-        </p>
-      </section>
-
-      <section className="settings-group">
-        <label className="settings-toggle">
-          <input type="checkbox" checked={online} onChange={toggleOnline} />
-          <span>联网获取书籍信息（Open Library / Google Books）</span>
-        </label>
-        <p className="settings-hint">
-          关闭后不会联网查询，只使用本地信息。
-        </p>
-      </section>
-
-      <section className="settings-group">
-        <h2 className="settings-subtitle">导入来源</h2>
-        <p className="settings-hint">
-          已导入的文件夹和文件。移除时只删除本地记录和批注，不会删除原文件。
-        </p>
-        {sourceError && <p className="shelf-error" role="alert">{sourceError}</p>}
-        {!isTauri() ? (
-          <p className="settings-hint">仅桌面端可用。</p>
-        ) : sources.length === 0 ? (
-          <p className="settings-hint">还没有导入任何文件夹或文件。</p>
-        ) : (
-          <ul className="source-list" aria-label="导入来源列表">
-            {sources.map((entry) => (
-              <li key={entry.id} className="source-row">
-                <div className="source-info">
-                  <span className="source-path" title={entry.path}>{entry.path}</span>
-                  <span className="source-meta">
-                    {entry.kind === "dir" ? "文件夹" : entry.kind === "online" ? "在线导入" : "文件"} · {entry.bookCount} 本
-                  </span>
+          {section === "general" && (
+            <>
+              <section className="settings-group">
+                <h3 className="settings-subtitle">主题</h3>
+                <div className="settings-options" role="radiogroup" aria-label="主题">
+                  {THEME_OPTIONS.map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={theme === option.value}
+                      className={`settings-option${theme === option.value ? " active" : ""}`}
+                      onClick={() => onThemeChange(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  className="nav-btn"
-                  disabled={busyId === entry.id}
-                  onClick={() => void removeEntry(entry)}
-                >
-                  {busyId === entry.id ? "移除中…" : "移除"}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+              </section>
 
-      <section className="settings-group">
-        <h2 className="settings-subtitle">打开失败记录</h2>
-        <p className="settings-hint">
-          最近打开失败的书籍和错误信息，不包含正文和密码。
-        </p>
-        {diagError && <p className="shelf-error" role="alert">{diagError}</p>}
-        {notice && <p className="shelf-notice" role="status">{notice}</p>}
-        {!isTauri() ? (
-          <p className="settings-hint">仅桌面端可用。</p>
-        ) : failures.length === 0 ? (
-          <p className="settings-hint">暂无记录。</p>
-        ) : (
-          <ul className="source-list" aria-label="最近打开失败记录">
-            {failures.map((f, i) => (
-              <li key={`${f.bookId}-${i}`} className="source-row">
-                <div className="source-info">
-                  <span className="source-path" title={f.filePath}>
-                    {f.title || f.filePath}
-                  </span>
-                  <span className="source-meta">
-                    {f.format.toUpperCase()} · {f.phase} ·{" "}
-                    {f.at > 0 ? new Date(f.at * 1000).toLocaleString() : ""}
-                  </span>
-                  <span className="source-meta failure-message">{f.message}</span>
+              <section className="settings-group">
+                <label className="settings-toggle">
+                  <input type="checkbox" checked={online} onChange={toggleOnline} />
+                  <span>联网获取书籍信息（Open Library / Google Books）</span>
+                </label>
+                <p className="settings-hint">
+                  关闭后不会联网查询，只使用本地信息。封面和阅读都只来自本地文件。
+                </p>
+              </section>
+            </>
+          )}
+
+          {section === "typography" && (
+            <section className="settings-group">
+              <div className="settings-row">
+                <span className="settings-label">字号</span>
+                <div className="settings-options">
+                  {FONT_SIZE_STEPS.map((px) => (
+                    <button
+                      key={px}
+                      type="button"
+                      className={`settings-option${fontSize === px ? " active" : ""}`}
+                      aria-pressed={fontSize === px}
+                      onClick={() => pickFont(px)}
+                    >
+                      {px}
+                    </button>
+                  ))}
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button
-          type="button"
-          className="nav-btn"
-          disabled={!isTauri() || exporting}
-          onClick={() => void exportDiag()}
-        >
-          {exporting ? "导出中…" : "导出诊断信息"}
-        </button>
-      </section>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">行距</span>
+                <div className="settings-options">
+                  {LINE_HEIGHT_STEPS.map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`settings-option${lineHeight === value ? " active" : ""}`}
+                      aria-pressed={lineHeight === value}
+                      onClick={() => pickLine(value)}
+                    >
+                      {value.toFixed(1)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">字体</span>
+                <div className="settings-options" role="radiogroup" aria-label="正文字体">
+                  {(Object.keys(READ_FONT_LABEL) as ReadFont[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={readFont === value}
+                      className={`settings-option${readFont === value ? " active" : ""}`}
+                      onClick={() => pickReadFont(value)}
+                    >
+                      {READ_FONT_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="settings-hint">
+                适用于文字书、纯文本和文档格式，调整后当前打开的正文会立即重排。
+              </p>
+            </section>
+          )}
+
+          {section === "display" && (
+            <section className="settings-group">
+              <div className="settings-row">
+                <span className="settings-label">文字书</span>
+                <div className="settings-options" role="radiogroup" aria-label="文字书显示方式">
+                  {(Object.keys(TEXT_LAYOUT_LABEL) as TextLayout[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={textLayout === value}
+                      className={`settings-option${textLayout === value ? " active" : ""}`}
+                      onClick={() => pickTextLayout(value)}
+                    >
+                      {TEXT_LAYOUT_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">PDF</span>
+                <div className="settings-options" role="radiogroup" aria-label="PDF 显示方式">
+                  {(Object.keys(PDF_LAYOUT_LABEL) as PdfLayout[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={pdfLayout === value}
+                      className={`settings-option${pdfLayout === value ? " active" : ""}`}
+                      onClick={() => pickPdfLayout(value)}
+                    >
+                      {PDF_LAYOUT_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">漫画 / 图集</span>
+                <div className="settings-options" role="radiogroup" aria-label="漫画 / 图集显示方式">
+                  {(Object.keys(COMIC_LAYOUT_LABEL) as ComicLayout[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={comicLayout === value}
+                      className={`settings-option${comicLayout === value ? " active" : ""}`}
+                      onClick={() => pickComicLayout(value)}
+                    >
+                      {COMIC_LAYOUT_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">漫画默认方向</span>
+                <div className="settings-options" role="radiogroup" aria-label="漫画默认翻页方向">
+                  {(Object.keys(COMIC_DIRECTION_LABEL) as ComicDirection[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={comicDirection === value}
+                      className={`settings-option${comicDirection === value ? " active" : ""}`}
+                      onClick={() => pickComicDirection(value)}
+                    >
+                      {COMIC_DIRECTION_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="settings-row">
+                <span className="settings-label">纯文本 / 文档</span>
+                <div className="settings-options" role="radiogroup" aria-label="纯文本与文档显示方式">
+                  {(Object.keys(TXT_LAYOUT_LABEL) as TxtLayout[]).map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      role="radio"
+                      aria-checked={txtLayout === value}
+                      className={`settings-option${txtLayout === value ? " active" : ""}`}
+                      onClick={() => pickTxtLayout(value)}
+                    >
+                      {TXT_LAYOUT_LABEL[value]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <p className="settings-hint">
+                也可以在阅读器底部的工具栏里临时切换。每本书会优先按文件内标记自动判断方向（EPUB / MOBI 书脊方向、ComicInfo 的 Manga / PageFlow），没有标记时漫画 / 图集使用这里的默认方向；单本书可在阅读器顶栏单独改，选择会记住。
+              </p>
+            </section>
+          )}
+
+          {section === "associations" && (
+            <section className="settings-group assoc-section">
+              <FileAssociationPanel />
+            </section>
+          )}
+
+          {section === "sources" && (
+            <section className="settings-group">
+              <p className="settings-hint">
+                已导入的文件夹和文件。移除时只删除本地记录和批注，不会删除原文件。
+              </p>
+              {sourceError && <p className="shelf-error" role="alert">{sourceError}</p>}
+              {!isTauri() ? (
+                <p className="settings-hint">仅桌面端可用。</p>
+              ) : sources.length === 0 ? (
+                <p className="settings-hint">还没有导入任何文件夹或文件。</p>
+              ) : (
+                <ul className="source-list" aria-label="导入来源列表">
+                  {sources.map((entry) => (
+                    <li key={entry.id} className="source-row">
+                      <div className="source-info">
+                        <span className="source-path" title={entry.path}>{entry.path}</span>
+                        <span className="source-meta">
+                          {entry.kind === "dir" ? "文件夹" : entry.kind === "online" ? "在线导入" : "文件"} · {entry.bookCount} 本
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="nav-btn"
+                        disabled={busyId === entry.id}
+                        onClick={() => void removeEntry(entry)}
+                      >
+                        {busyId === entry.id ? "移除中…" : "移除"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
+
+          {section === "diagnostics" && (
+            <section className="settings-group">
+              <p className="settings-hint">
+                最近打开失败的书籍和错误信息，不包含正文和密码。
+              </p>
+              {diagError && <p className="shelf-error" role="alert">{diagError}</p>}
+              {notice && <p className="shelf-notice" role="status">{notice}</p>}
+              {!isTauri() ? (
+                <p className="settings-hint">仅桌面端可用。</p>
+              ) : failures.length === 0 ? (
+                <p className="settings-hint">暂无记录。</p>
+              ) : (
+                <ul className="source-list" aria-label="最近打开失败记录">
+                  {failures.map((f, i) => (
+                    <li key={`${f.bookId}-${i}`} className="source-row">
+                      <div className="source-info">
+                        <span className="source-path" title={f.filePath}>
+                          {f.title || f.filePath}
+                        </span>
+                        <span className="source-meta">
+                          {f.format.toUpperCase()} · {f.phase} ·{" "}
+                          {f.at > 0 ? new Date(f.at * 1000).toLocaleString() : ""}
+                        </span>
+                        <span className="source-meta failure-message">{f.message}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button
+                type="button"
+                className="nav-btn"
+                disabled={!isTauri() || exporting}
+                onClick={() => void exportDiag()}
+              >
+                {exporting ? "导出中…" : "导出诊断信息"}
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

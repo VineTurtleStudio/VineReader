@@ -1,5 +1,7 @@
 mod archive;
 mod db;
+mod document;
+mod file_assoc;
 mod fingerprint;
 mod library;
 mod metadata;
@@ -139,6 +141,22 @@ fn prepare_entry(state: &DbState, mut entry: BookEntry, added_at: i64, source_id
                     }
                 }
             }
+        }
+    }
+
+    // 文档 / 网页 / 笔记类：入库时读取标题、作者与基础出版信息（解析失败沿用文件名）。
+    const DOC_FORMATS: &[&str] = &["markdown", "html", "rtf", "docx", "odt"];
+    if DOC_FORMATS.contains(&entry.format.as_str()) {
+        let p = library::normalize_path(&entry.file_path);
+        let dm = document::read_document_meta(&p, &entry.format);
+        if let Some(title) = dm.title.filter(|t| !t.trim().is_empty()) {
+            entry.title = title;
+        }
+        if let Some(author) = dm.author.filter(|a| !a.trim().is_empty()) {
+            entry.author = author;
+        }
+        if !dm.embedded.is_empty() {
+            entry.embedded_meta = Some(dm.embedded);
         }
     }
 
@@ -343,6 +361,49 @@ async fn read_file_bytes(
         e.to_string()
     })?;
     Ok(Response::new(bytes))
+}
+
+/// 把 DOCX / ODT 解析为安全 HTML 片段，供文档阅读阶段排版显示；只读已入库文件。
+#[tauri::command]
+async fn extract_office_document(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, DbState>,
+    path: String,
+) -> Result<document::OfficeDocument, String> {
+    ensure_tracked(&app, &state, &path)?;
+    let p = library::normalize_path(&path);
+    if !p.is_file() {
+        return Err("文档不存在或不可读".to_string());
+    }
+    let meta = p.metadata().map_err(|e| e.to_string())?;
+    if meta.len() > BOOK_FILE_MAX_BYTES {
+        return Err("文件超过 300MB，无法打开".to_string());
+    }
+    let format = library::detect_format(&p)
+        .filter(|f| *f == "docx" || *f == "odt")
+        .ok_or_else(|| "当前格式不需要文档结构转换".to_string())?
+        .to_string();
+    tauri::async_runtime::spawn_blocking(move || document::extract_office_document(&p, &format))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 读取当前用户的文件关联状态（不修改注册表）。
+#[tauri::command]
+fn get_file_associations() -> file_assoc::AssociationState {
+    file_assoc::association_state()
+}
+
+/// 按选中的扩展名集合写入 / 清理当前用户文件关联，返回最新状态。
+#[tauri::command]
+fn apply_file_associations(extensions: Vec<String>) -> Result<file_assoc::AssociationState, String> {
+    file_assoc::apply_associations(&extensions)
+}
+
+/// 打开 Windows 默认应用设置页，方便处理系统 UserChoice 锁定。
+#[tauri::command]
+fn open_default_apps_settings() -> Result<(), String> {
+    file_assoc::open_default_apps_settings()
 }
 
 /// 列出散图文件夹内按自然排序的图片路径，供漫画/图集阶段渲染。
@@ -651,6 +712,9 @@ async fn refresh_embedded_meta(
                 .ok()
                 .flatten()
                 .map(|m| archive::comic_to_embedded(&m)),
+            "markdown" | "html" | "rtf" | "docx" | "odt" => {
+                Some(document::read_document_meta(path, &format).embedded)
+            }
             _ => None,
         };
         match meta {
@@ -1091,7 +1155,11 @@ pub fn run() {
             read_online_book,
             webdav_list,
             import_webdav_book,
-            read_webdav_book
+            read_webdav_book,
+            extract_office_document,
+            get_file_associations,
+            apply_file_associations,
+            open_default_apps_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
