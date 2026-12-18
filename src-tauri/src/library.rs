@@ -23,6 +23,67 @@ pub struct BookEntry {
     /// 所属导入来源 ID（sources 表）；旧记录为空串表示未归类。
     #[serde(default)]
     pub source_id: String,
+    /// 从文件内部读出的出版信息（出版社、出版日期、简介等）；老库记录为 None。
+    #[serde(default)]
+    pub embedded_meta: Option<EmbeddedMeta>,
+}
+
+/// 电子书文件自带的出版元数据，入库或打开时提取，仅存本地库。
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EmbeddedMeta {
+    #[serde(default)]
+    pub publisher: Option<String>,
+    #[serde(default)]
+    pub language: Option<String>,
+    #[serde(default)]
+    pub published: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub subjects: Vec<String>,
+    #[serde(default)]
+    pub series: Option<String>,
+    #[serde(default)]
+    pub series_index: Option<String>,
+    #[serde(default)]
+    pub identifier: Option<String>,
+    #[serde(default)]
+    pub rights: Option<String>,
+}
+
+impl EmbeddedMeta {
+    pub fn is_empty(&self) -> bool {
+        self.publisher.is_none()
+            && self.language.is_none()
+            && self.published.is_none()
+            && self.description.is_none()
+            && self.subjects.is_empty()
+            && self.series.is_none()
+            && self.series_index.is_none()
+            && self.identifier.is_none()
+            && self.rights.is_none()
+    }
+
+    /// 用新读到的字段补全 / 更新当前记录；空字段不覆盖已有值。
+    pub fn merge_from(&mut self, other: &EmbeddedMeta) {
+        let take = |dst: &mut Option<String>, src: &Option<String>| {
+            if let Some(v) = src.as_ref().filter(|s| !s.trim().is_empty()) {
+                *dst = Some(v.clone());
+            }
+        };
+        take(&mut self.publisher, &other.publisher);
+        take(&mut self.language, &other.language);
+        take(&mut self.published, &other.published);
+        take(&mut self.description, &other.description);
+        take(&mut self.series, &other.series);
+        take(&mut self.series_index, &other.series_index);
+        take(&mut self.identifier, &other.identifier);
+        take(&mut self.rights, &other.rights);
+        if !other.subjects.is_empty() {
+            self.subjects = other.subjects.clone();
+        }
+    }
 }
 
 /// 可作为散图文件夹收录的图片扩展名。
@@ -64,22 +125,39 @@ pub fn is_image_ext(ext: &str) -> bool {
 
 /// 递归扫描目录，归集受支持的电子书 / 压缩包文件与散图文件夹。
 ///
-/// 扫描只读源文件，不修改、不回写任何条目。
+/// 扫描只读源文件，不修改、不回写任何条目。每个子目录只遍历一次（自底向上汇总），
+/// 避免深层目录树上反复探测子树。
 pub fn scan_directory(dir: &Path) -> Vec<BookEntry> {
-    let mut entries = Vec::new();
-    walk(dir, &mut entries);
-    entries
+    let result = scan_node(dir);
+    if result.has_book {
+        result.entries
+    } else if result.has_image {
+        vec![make_folder_entry(dir)]
+    } else {
+        Vec::new()
+    }
 }
 
-fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
+struct ScanNode {
+    has_book: bool,
+    has_image: bool,
+    /// 仅当子树含书时产出：直属书籍 + 含书子目录的结果 + 纯图片子目录（整体作为散图文件夹）。
+    entries: Vec<BookEntry>,
+}
+
+fn scan_node(dir: &Path) -> ScanNode {
     let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return;
+        return ScanNode {
+            has_book: false,
+            has_image: false,
+            entries: Vec::new(),
+        };
     };
 
     let mut has_book = false;
     let mut has_image = false;
     let mut subdirs: Vec<PathBuf> = Vec::new();
-    let mut files: Vec<PathBuf> = Vec::new();
+    let mut book_files: Vec<(PathBuf, &'static str)> = Vec::new();
 
     for item in read_dir.flatten() {
         let path = item.path();
@@ -89,62 +167,9 @@ fn walk(dir: &Path, entries: &mut Vec<BookEntry>) {
                 subdirs.push(path);
             }
         } else if !is_ignore_file(name) {
-            files.push(path);
-        }
-    }
-
-    for path in &files {
-        if detect_format(path).is_some() {
-            has_book = true;
-        } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
-            if is_image_ext(&ext.to_lowercase()) {
-                has_image = true;
-            }
-        }
-    }
-
-    // 目录内还可能嵌套书或图片；一次递归探测同时返回两类标志，避免 book 探测失败后再 image 探测重复遍历子树。
-    for sub in &subdirs {
-        let (b, i) = probe_subtree(sub);
-        has_book |= b;
-        has_image |= i;
-    }
-
-    if has_book {
-        // 书所在目录继续深入，找全受支持文件。
-        for path in files {
             if let Some(format) = detect_format(&path) {
-                entries.push(make_file_entry(&path, format));
-            }
-        }
-        for sub in subdirs {
-            walk(&sub, entries);
-        }
-    } else if has_image {
-        // 纯图片目录：整体作为一条散图文件夹，不再深入。
-        entries.push(make_folder_entry(dir));
-    }
-}
-
-/// 递归探测子树是否含受支持电子书 / 图片；单次遍历同时给出两类标志，供扫描归集判定。
-fn probe_subtree(dir: &Path) -> (bool, bool) {
-    let Ok(read_dir) = std::fs::read_dir(dir) else {
-        return (false, false);
-    };
-    let mut has_book = false;
-    let mut has_image = false;
-    for item in read_dir.flatten() {
-        let path = item.path();
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
-        if path.is_dir() {
-            if !is_hidden_dir(name) {
-                let (b, i) = probe_subtree(&path);
-                has_book |= b;
-                has_image |= i;
-            }
-        } else if !is_ignore_file(name) {
-            if detect_format(&path).is_some() {
                 has_book = true;
+                book_files.push((path, format));
             } else if let Some(ext) = path.extension().and_then(|s| s.to_str()) {
                 if is_image_ext(&ext.to_lowercase()) {
                     has_image = true;
@@ -152,7 +177,36 @@ fn probe_subtree(dir: &Path) -> (bool, bool) {
             }
         }
     }
-    (has_book, has_image)
+
+    // 先递归处理子目录，拿到各自的 has_book / has_image 与已归集条目。
+    let mut children: Vec<(PathBuf, ScanNode)> = Vec::with_capacity(subdirs.len());
+    for sub in subdirs {
+        let child = scan_node(&sub);
+        has_book |= child.has_book;
+        has_image |= child.has_image;
+        children.push((sub, child));
+    }
+
+    let mut entries = Vec::new();
+    if has_book {
+        // 书所在目录继续深入：直属书籍全部收录；子目录按是否含书决定递归结果或整体作为散图文件夹。
+        for (path, format) in book_files {
+            entries.push(make_file_entry(&path, format));
+        }
+        for (sub, child) in children {
+            if child.has_book {
+                entries.extend(child.entries);
+            } else if child.has_image {
+                entries.push(make_folder_entry(&sub));
+            }
+        }
+    }
+
+    ScanNode {
+        has_book,
+        has_image,
+        entries,
+    }
 }
 
 pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
@@ -173,6 +227,7 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
         added_at: 0,
         missing: false,
         source_id: String::new(),
+        embedded_meta: None,
     }
 }
 
@@ -200,6 +255,7 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         added_at: 0,
         missing: false,
         source_id: String::new(),
+        embedded_meta: None,
     }
 }
 

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import "foliate-js/view.js";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import {
   extFromBlob,
+  extractEmbeddedFromFoliate,
   flattenToc,
   FOLIATE_SEARCH_PREFIX,
   metadataCreator,
@@ -53,6 +53,29 @@ interface FoliateStageProps {
   onViewReady?: (view: FoliateViewHandle | null) => void;
   /** 注册翻页命令，供键盘左右翻页。 */
   onNavReady?: (nav: StageNav | null) => void;
+  /** 打开时从文件提取到新的内嵌元数据并写回书库后回调。 */
+  onBookUpdated?: (book: BookMeta) => void;
+}
+
+/** 按阅读顺序翻页：foliate 的 prev/next 会尊重 RTL 与书脊方向。 */
+function foliatePrev(view: FoliateViewHandle): void {
+  try {
+    void Promise.resolve(view.prev()).catch(() => {});
+  } catch {
+    view.goLeft();
+  }
+}
+
+function foliateNext(view: FoliateViewHandle): void {
+  try {
+    void Promise.resolve(view.next()).catch(() => {});
+  } catch {
+    view.goRight();
+  }
+}
+
+function isFixedLayoutView(view: FoliateViewHandle): boolean {
+  return Boolean(view.isFixedLayout || view.book?.rendition?.layout === "pre-paginated");
 }
 
 /** 文字书三套主题的页面配色，画布底色与正文注入共用，保证页与舞台浑然一体。 */
@@ -71,6 +94,8 @@ const TEXT_LAYOUTS: TextLayout[] = ["single", "spread", "scroll"];
  */
 function applyTextLayout(view: FoliateViewHandle, layout: TextLayout): void {
   try {
+    // 固定版式 / 混合版式按图片原比例整页显示，不能被栏宽、流式属性干预。
+    if (isFixedLayoutView(view)) return;
     const renderer = view.renderer;
     if (!renderer || typeof renderer.setAttribute !== "function") return;
     if (layout === "scroll") {
@@ -107,6 +132,8 @@ function applyTypography(
   resolved: ResolvedTheme,
 ): void {
   try {
+    // 固定版式页面有自带配色与字体，不注入正文字号 / 主题色，避免破坏整页画面。
+    if (isFixedLayoutView(view)) return;
     const { bg, fg, link } = PAGE_PALETTE[resolved];
     // 背景必须带 !important：paginator 会把 body 背景改成 none 并把页底交给分页层绘制，
     // 而分页层捕获的是注入样式的旧背景（常为书内白色），深色主题下会出现“白底浅字”。
@@ -129,7 +156,15 @@ function applyTypography(
   }
 }
 
-export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewReady, onNavReady }: FoliateStageProps) {
+export function FoliateStage({
+  book,
+  theme,
+  onCoverSaved,
+  onProgress,
+  onViewReady,
+  onNavReady,
+  onBookUpdated,
+}: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +177,25 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const [layout, setLayout] = useState<TextLayout>(getTextLayout);
+  const [fixedLayout, setFixedLayout] = useState(false);
+  const [rtl, setRtl] = useState(false);
+
+  // 外层画布空白区（固定版式留白、页边距）也响应点击翻页；iframe 内的点击由内核文档监听处理。
+  const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const current = viewRef.current;
+    if (!current) return;
+    if (current.renderer?.getAttribute("flow") === "scrolled") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio >= 1 / 3 && ratio <= 2 / 3) return;
+    const rtl = current.book?.dir === "rtl";
+    const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+    if (next) foliateNext(current);
+    else foliatePrev(current);
+  };
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<FoliateSearchHit[]>([]);
@@ -155,6 +209,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
   onViewReadyRef.current = onViewReady;
   const onNavReadyRef = useRef(onNavReady);
   onNavReadyRef.current = onNavReady;
+  const onBookUpdatedRef = useRef(onBookUpdated);
+  onBookUpdatedRef.current = onBookUpdated;
   const fontSizeRef = useRef(fontSize);
   fontSizeRef.current = fontSize;
   const lineHeightRef = useRef(lineHeight);
@@ -184,12 +240,14 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
     let cancelled = false;
     let relocateHandler: ((e: Event) => void) | null = null;
     let loadHandler: ((e: Event) => void) | null = null;
-    const docHandlers: Array<{ doc: Document; handler: () => void }> = [];
+    const docHandlers: Array<{ doc: Document; type: string; handler: EventListener }> = [];
     const container = containerRef.current;
     if (!container) return;
 
     setError(null);
     setLoading(true);
+    setFixedLayout(false);
+    setRtl(false);
 
     const saveCover = async (bookId: string, cover: Blob) => {
       try {
@@ -238,8 +296,15 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         viewRef.current = view;
         onViewReadyRef.current?.(view);
         onNavReadyRef.current?.({
-          prev: () => viewRef.current?.goLeft(),
-          next: () => viewRef.current?.goRight(),
+          prev: () => {
+            const current = viewRef.current;
+            if (current) foliatePrev(current);
+          },
+          next: () => {
+            const current = viewRef.current;
+            if (current) foliateNext(current);
+          },
+          isRtl: () => viewRef.current?.book?.dir === "rtl",
           goToFraction: (frac) => {
             void viewRef.current?.goToFraction(Math.min(1, Math.max(0, frac)))?.catch?.(() => {});
           },
@@ -261,16 +326,46 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         };
         view.addEventListener("relocate", relocateHandler);
 
-        // 章节文档内 mouseup 读取当前选区，浮动条据此保存高亮。
+        // 章节文档内 mouseup 读取当前选区；click 在左右两侧空白区翻页（RTL 自动对调方向）。
         loadHandler = (e: Event) => {
           const detail = (e as CustomEvent<{ doc: Document }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
           // 切换章节后旧选区已失效，清掉残留的浮动条。
           setSelection(null);
-          const handler = () => setSelection(readFoliateSelection(view));
-          doc.addEventListener("mouseup", handler);
-          docHandlers.push({ doc, handler });
+          const mouseupHandler: EventListener = () => setSelection(readFoliateSelection(view));
+          const clickHandler: EventListener = (rawEvent) => {
+            const ev = rawEvent as MouseEvent;
+            if (ev.defaultPrevented || ev.button !== 0) return;
+            if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
+            const target = ev.target as Element | null;
+            if (
+              target?.closest?.(
+                "a, button, input, textarea, select, label, summary, audio, video, [contenteditable='true']",
+              )
+            ) {
+              return;
+            }
+            // 正在拖选文字或已有选区时不翻页。
+            const sel = doc.defaultView?.getSelection();
+            if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+            const current = viewRef.current;
+            if (!current) return;
+            if (current.renderer?.getAttribute("flow") === "scrolled") return;
+            const width = doc.documentElement?.clientWidth || 0;
+            if (width <= 0) return;
+            const ratio = ev.clientX / width;
+            if (ratio >= 1 / 3 && ratio <= 2 / 3) return;
+            const rtl = current.book?.dir === "rtl";
+            // 阅读顺序：LTR 右/左三分区 = 下一页/上一页；RTL 相反。
+            const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+            if (next) foliateNext(current);
+            else foliatePrev(current);
+          };
+          doc.addEventListener("mouseup", mouseupHandler);
+          doc.addEventListener("click", clickHandler);
+          docHandlers.push({ doc, type: "mouseup", handler: mouseupHandler });
+          docHandlers.push({ doc, type: "click", handler: clickHandler });
           applyTypography(view, fontSizeRef.current, lineHeightRef.current, resolvedRef.current);
         };
         view.addEventListener("load", loadHandler);
@@ -297,10 +392,34 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
         void restoreHighlights(view);
 
         const m = view.book?.metadata;
+        setFixedLayout(isFixedLayoutView(view));
+        setRtl(view.book?.dir === "rtl");
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
         setToc(flattenToc(view.book?.toc));
         setTocHref("");
         setLoading(false);
+        // 旧入库记录可能还没保存出版信息，打开时从内核解析结果补写回库（空值不覆盖已有字段）。
+        const embedded = extractEmbeddedFromFoliate(m);
+        const existing = book.embeddedMeta;
+        const needsMeta =
+          !existing ||
+          (!existing.publisher &&
+            !existing.description &&
+            !existing.language &&
+            !(existing.subjects && existing.subjects.length > 0));
+        if (embedded && needsMeta) {
+          void (async () => {
+            try {
+              const updated = await call<BookMeta | null>("save_embedded_meta", {
+                bookId: book.id,
+                meta: embedded,
+              });
+              if (updated && !cancelled) onBookUpdatedRef.current?.(updated);
+            } catch {
+              // 元数据补写失败不阻断阅读。
+            }
+          })();
+        }
         const cover = await view.book?.getCover?.();
         if (cover && cover.size > 0) void saveCover(book.id, cover);
       } catch (e) {
@@ -332,7 +451,9 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
       cancelled = true;
       if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
       if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
-      for (const { doc, handler } of docHandlers) doc.removeEventListener("mouseup", handler);
+      for (const { doc, type, handler } of docHandlers) {
+        doc.removeEventListener(type, handler);
+      }
       viewRef.current?.clearSearch();
       onViewReadyRef.current?.(null);
       onNavReadyRef.current?.(null);
@@ -520,6 +641,7 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
       <div
         className="stage-canvas stage-canvas--reader"
         ref={containerRef}
+        onClick={onStageClick}
         style={{
           visibility: !error && !loading ? "visible" : "hidden",
           display: error ? "none" : undefined,
@@ -551,9 +673,12 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
               <button
                 type="button"
                 className="nav-btn"
-                onClick={() => viewRef.current?.goLeft()}
+                onClick={() => {
+                  const v = viewRef.current;
+                  if (v) foliatePrev(v);
+                }}
               >
-                ← 上一页
+                {rtl ? "上一页 →" : "← 上一页"}
               </button>
               <span
                 className="stage-meta"
@@ -570,12 +695,17 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
               <button
                 type="button"
                 className="nav-btn"
-                onClick={() => viewRef.current?.goRight()}
+                onClick={() => {
+                  const v = viewRef.current;
+                  if (v) foliateNext(v);
+                }}
               >
-                下一页 →
+                {rtl ? "← 下一页" : "下一页 →"}
               </button>
             </div>
             <div className="stage-nav-tools">
+              {!fixedLayout && (
+                <>
               <div className="tool-group" aria-label="字号调节">
                 <button
                   type="button"
@@ -632,6 +762,8 @@ export function FoliateStage({ book, theme, onCoverSaved, onProgress, onViewRead
                   </option>
                 ))}
               </select>
+                </>
+              )}
               <button
                 type="button"
                 className="nav-btn"

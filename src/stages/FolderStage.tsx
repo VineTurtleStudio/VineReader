@@ -282,6 +282,18 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
     setComicLayout(nextLayout);
   };
 
+  // 翻页模式下点击画布左右两侧翻页。
+  const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (layout === "scroll") return;
+    if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 1 / 3) prev();
+    else if (ratio > 2 / 3) next();
+  };
+
   return (
     <div className="stage-wrap">
       {error && (
@@ -318,7 +330,9 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
               })}
             </div>
           ) : (
-            <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
+            <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}
+              onClick={onCanvasClick}
+            >
               {visible.map((i) => {
                 const path = images[i];
                 const url = urlCache.current.get(path);

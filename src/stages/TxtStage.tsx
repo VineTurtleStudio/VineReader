@@ -272,6 +272,18 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
     setTxtLayout(nextLayout);
   };
 
+  // 翻页模式下点击正文左右两侧翻页；有选区或连续滚动模式时忽略。
+  const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (layoutRef.current !== "paged") return;
+    if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 1 / 3) prev();
+    else if (ratio > 2 / 3) next();
+  };
+
   const paragraphs = text.split(/\r?\n/);
   const visible = paragraphs.slice(0, loaded);
   const hasMore = loaded < paragraphs.length;
@@ -294,6 +306,7 @@ export function TxtStage({ book, onProgress, onNavReady }: TxtStageProps) {
             ref={scrollRef}
             className={`txt-scroll${paged ? " txt-scroll--paged" : ""}`}
             onScroll={handleScroll}
+            onClick={onCanvasClick}
           >
             <div
               className={`txt-body${paged ? " txt-body--paged" : ""}`}

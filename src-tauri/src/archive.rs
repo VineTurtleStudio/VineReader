@@ -12,7 +12,7 @@ use tar::Archive as TarArchive;
 use sevenz_rust2::{ArchiveReader, Error as SevenZError, Password};
 use zip::ZipArchive;
 
-use crate::library::{is_image_ext, natural_cmp};
+use crate::library::{is_image_ext, natural_cmp, EmbeddedMeta};
 
 /// 需要口令：包内含加密条目但未提供口令。
 pub const ERR_NEEDS_PASSWORD: &str = "NEEDS_PASSWORD";
@@ -241,12 +241,17 @@ fn read_7z_entry(
 /// ComicInfo.xml（漫画元数据标准）解析出的轻量字段；未提供的标签为 `None`。
 /// `series` / `number` 暂只解析不落库，预留后续书架副标题展示。
 #[derive(Debug, Clone, Default)]
-#[allow(dead_code)]
 pub struct ComicMeta {
     pub title: Option<String>,
     pub writer: Option<String>,
     pub series: Option<String>,
     pub number: Option<String>,
+    pub publisher: Option<String>,
+    pub summary: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub month: Option<String>,
+    pub language: Option<String>,
 }
 
 /// ComicInfo.xml 在包内的常见文件名（小写比对）。
@@ -307,28 +312,164 @@ fn read_named_entry(
     }
 }
 
-/// 从 XML 文本中提取指定标签的文本内容；标签缺失 / 空内容返回 `None`。
-/// 仅覆盖 ComicInfo 常用实体转义，不做完整 XML 解析，避免为单个清单引入重型依赖。
-fn tag_text(xml: &str, tag: &str) -> Option<String> {
-    let open = format!("<{tag}>");
-    let close = format!("</{tag}>");
-    let lower = xml.to_ascii_lowercase();
-    let oi = lower.find(&open.to_ascii_lowercase())?;
-    let after = &lower[oi + open.len()..];
-    let ci = after.find(&close.to_ascii_lowercase())?;
-    let raw = &xml[oi + open.len()..oi + open.len() + ci];
-    let text = raw
-        .trim()
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'");
-    if text.is_empty() {
-        None
-    } else {
-        Some(text)
+/// 解码常见 XML / HTML 实体（命名实体与十进制 / 十六进制数字实体）。
+fn decode_entities(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i..];
+        if let Some(semi) = after.find(';') {
+            let ent = &after[1..semi];
+            let decoded = match ent {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some(' '),
+                _ if ent.starts_with("#x") || ent.starts_with("#X") => {
+                    u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                }
+                _ if ent.starts_with('#') => {
+                    ent[1..].parse::<u32>().ok().and_then(char::from_u32)
+                }
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                rest = &after[semi + 1..];
+                continue;
+            }
+        }
+        out.push('&');
+        rest = &after[1..];
     }
+    out.push_str(rest);
+    out
+}
+
+/// 去掉标签、保留文本（支持 CDATA），再解码实体并折叠空白。
+fn strip_markup(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(i) = rest.find('<') {
+        out.push_str(&rest[..i]);
+        let after = &rest[i..];
+        if after.starts_with("<![CDATA[") {
+            let body = &after[9..];
+            if let Some(end) = body.find("]]>") {
+                out.push_str(&body[..end]);
+                rest = &body[end + 3..];
+                continue;
+            }
+            out.push_str(body);
+            rest = "";
+            break;
+        }
+        if let Some(end) = after.find('>') {
+            rest = &after[end + 1..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    let decoded = decode_entities(&out);
+    decoded.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// 提取指定标签的全部文本内容；支持开标签带属性、标签大小写混写与嵌套内联标签。
+fn tag_texts(xml: &str, tag: &str) -> Vec<String> {
+    let lower = xml.to_ascii_lowercase();
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let close = format!("</{}", tag.to_ascii_lowercase());
+    let mut out: Vec<String> = Vec::new();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find(&open) {
+        let start = pos + rel;
+        let after_open = &lower[start + open.len()..];
+        let boundary_ok = after_open
+            .chars()
+            .next()
+            .map(|c| c.is_whitespace() || c == '>' || c == '/')
+            .unwrap_or(false);
+        if !boundary_ok {
+            pos = start + open.len();
+            continue;
+        }
+        let Some(gt_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let gt = start + gt_rel;
+        if xml[start..gt].trim_end().ends_with('/') {
+            pos = gt + 1;
+            continue;
+        }
+        let Some(close_rel) = lower[gt + 1..].find(&close) else {
+            break;
+        };
+        let cstart = gt + 1 + close_rel;
+        let Some(cgt_rel) = lower[cstart..].find('>') else {
+            break;
+        };
+        let text = strip_markup(&xml[gt + 1..cstart]);
+        if !text.is_empty() && !out.iter().any(|x| x == &text) {
+            out.push(text);
+        }
+        pos = cstart + cgt_rel + 1;
+    }
+    out
+}
+
+fn first_tag_text(xml: &str, tag: &str) -> Option<String> {
+    tag_texts(xml, tag).into_iter().next()
+}
+
+/// 读取 `<meta name="..." content="..."/>` 的值（如 calibre:series）。
+fn meta_content(xml: &str, name: &str) -> Option<String> {
+    let lower = xml.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<meta") {
+        let start = pos + rel;
+        let Some(end) = xml[start..].find('>') else {
+            break;
+        };
+        let tag = &xml[start..start + end];
+        if attr_value(tag, "name").as_deref() == Some(name) {
+            if let Some(content) = attr_value(tag, "content") {
+                let text = strip_markup(&content);
+                if !text.is_empty() {
+                    return Some(text);
+                }
+            }
+        }
+        pos = start + end + 1;
+    }
+    None
+}
+
+/// 读取 `<meta property="...">text</meta>` 的文本。
+fn meta_property_text(xml: &str, property: &str) -> Option<String> {
+    let lower = xml.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(rel) = lower[pos..].find("<meta") {
+        let start = pos + rel;
+        let Some(end) = xml[start..].find('>') else {
+            break;
+        };
+        let tag = &xml[start..start + end];
+        if attr_value(tag, "property").as_deref() == Some(property) {
+            if let Some(close) = lower[start..].find("</meta>") {
+                let text = strip_markup(&xml[start + end + 1..start + close]);
+                if !text.is_empty() {
+                    return Some(text);
+                }
+            }
+        }
+        pos = start + end + 1;
+    }
+    None
 }
 
 /// 读取并解析包内 ComicInfo.xml；无该清单时返回 `Ok(None)`。加密包未给口令时读取失败被忽略。
@@ -338,21 +479,96 @@ pub fn read_comic_info(path: &Path) -> Result<Option<ComicMeta>, String> {
     };
     let text = String::from_utf8_lossy(&bytes);
     let meta = ComicMeta {
-        title: tag_text(&text, "Title"),
-        writer: tag_text(&text, "Writer"),
-        series: tag_text(&text, "Series"),
-        number: tag_text(&text, "Number"),
+        title: first_tag_text(&text, "Title"),
+        writer: first_tag_text(&text, "Writer"),
+        series: first_tag_text(&text, "Series"),
+        number: first_tag_text(&text, "Number"),
+        publisher: first_tag_text(&text, "Publisher"),
+        summary: first_tag_text(&text, "Summary"),
+        genre: first_tag_text(&text, "Genre"),
+        year: first_tag_text(&text, "Year"),
+        month: first_tag_text(&text, "Month"),
+        language: first_tag_text(&text, "LanguageISO"),
     };
     Ok(Some(meta))
 }
 
+/// 把 ComicInfo 字段映射为书库展示用的内嵌元数据，供书籍信息面板展示。
+pub fn comic_to_embedded(meta: &ComicMeta) -> EmbeddedMeta {
+    let published = match (&meta.year, &meta.month) {
+        (Some(y), Some(m)) if m != "0" => {
+            let m_num = m.parse::<u32>().unwrap_or(0);
+            if m_num > 0 {
+                Some(format!("{y}-{m_num:02}"))
+            } else {
+                Some(y.clone())
+            }
+        }
+        (Some(y), _) => Some(y.clone()),
+        _ => None,
+    };
+    let subjects = meta
+        .genre
+        .as_deref()
+        .map(|g| {
+            g.split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    EmbeddedMeta {
+        publisher: meta.publisher.clone(),
+        language: meta.language.clone(),
+        published,
+        description: meta.summary.clone(),
+        subjects,
+        series: meta.series.clone(),
+        series_index: meta.number.clone(),
+        identifier: None,
+        rights: None,
+    }
+}
+
 // ---- EPUB 内嵌元数据 ----
 
-/// EPUB 包内 OPF 提取出的轻量字段；缺失为 `None`，入库时回退文件名。
+/// EPUB 包内 OPF 提取出的字段；缺失为 `None`，入库时回退文件名。
 #[derive(Debug, Clone, Default)]
 pub struct EpubMeta {
     pub title: Option<String>,
     pub creator: Option<String>,
+    pub publisher: Option<String>,
+    pub language: Option<String>,
+    pub published: Option<String>,
+    pub description: Option<String>,
+    pub subjects: Vec<String>,
+    pub series: Option<String>,
+    pub series_index: Option<String>,
+    pub identifier: Option<String>,
+    pub rights: Option<String>,
+}
+
+impl EpubMeta {
+    pub fn to_embedded(&self) -> EmbeddedMeta {
+        EmbeddedMeta {
+            publisher: self.publisher.clone(),
+            language: self.language.clone(),
+            published: self.published.clone(),
+            description: self.description.clone(),
+            subjects: self.subjects.clone(),
+            series: self.series.clone(),
+            series_index: self.series_index.clone(),
+            identifier: self.identifier.clone(),
+            rights: self.rights.clone(),
+        }
+    }
+}
+
+/// 一次打开 EPUB 同时得到的元数据与封面，避免入库时重复解包。
+#[derive(Debug, Clone, Default)]
+pub struct EpubPackage {
+    pub meta: EpubMeta,
+    pub cover: Option<(Vec<u8>, String)>,
 }
 
 /// OPF manifest 中单个条目（仅封面定位所需字段）。
@@ -462,11 +678,8 @@ fn pick_cover_href(items: &[ManifestItem], opf: &str) -> Option<String> {
     None
 }
 
-/// 打开 EPUB 并读取 OPF 文本；container.xml 缺失时兜底扫描任意 .opf。
-fn read_opf_text(path: &Path) -> Result<Option<String>, String> {
-    let file = File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-
+/// 从已打开的 ZIP 中定位并读取 OPF 文本；container.xml 缺失时兜底扫描任意 .opf。
+fn read_opf_from_archive(archive: &mut ZipArchive<File>) -> Result<Option<String>, String> {
     let mut opf_path: Option<String> = None;
     if let Ok(mut container) = archive.by_name("META-INF/container.xml") {
         let mut buf = String::new();
@@ -493,16 +706,92 @@ fn read_opf_text(path: &Path) -> Result<Option<String>, String> {
     Ok(Some(buf))
 }
 
-/// 读取 EPUB 内嵌书名 / 作者；无 OPF 或解析失败返回 `Ok(None)`。
-/// 仅读元数据节点，不解压正文；不回写源文件。
-pub fn read_epub_meta(path: &Path) -> Result<Option<EpubMeta>, String> {
-    let Some(opf) = read_opf_text(path)? else {
+fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        s.chars().take(max).collect()
+    }
+}
+
+fn looks_like_isbn(value: &str) -> bool {
+    let lower = value.to_ascii_lowercase();
+    let digits = value.chars().filter(|c| c.is_ascii_digit()).count();
+    lower.contains("isbn") || digits == 10 || digits == 13
+}
+
+/// 解析 OPF 中的书名、作者、出版社、日期、简介、分类、系列与标识。
+fn parse_epub_opf(opf: &str) -> EpubMeta {
+    let title = first_tag_text(opf, "dc:title");
+    let creators = tag_texts(opf, "dc:creator");
+    let creator = if creators.is_empty() {
+        None
+    } else {
+        Some(creators.join("、"))
+    };
+    let publisher = first_tag_text(opf, "dc:publisher");
+    let language = first_tag_text(opf, "dc:language").map(|l| truncate_chars(&l, 32));
+
+    let raw_date = first_tag_text(opf, "dc:date")
+        .or_else(|| meta_property_text(opf, "dcterms:modified"));
+    let published = raw_date.map(|d| {
+        let cut = d.split(['T', ' ']).next().unwrap_or(&d).trim();
+        truncate_chars(cut, 32)
+    });
+
+    let description = first_tag_text(opf, "dc:description").map(|d| truncate_chars(&d, 2000));
+    let mut subjects = tag_texts(opf, "dc:subject");
+    subjects.truncate(20);
+
+    // 系列：优先 Calibre 的 calibre:series，其次 EPUB3 belongs-to-collection。
+    let series = meta_content(opf, "calibre:series")
+        .or_else(|| meta_property_text(opf, "belongs-to-collection"))
+        .map(|s| truncate_chars(&s, 120));
+    let series_index = meta_content(opf, "calibre:series_index")
+        .or_else(|| meta_property_text(opf, "group-position"))
+        .map(|s| truncate_chars(&s, 24));
+
+    let identifiers = tag_texts(opf, "dc:identifier");
+    let identifier = identifiers
+        .iter()
+        .find(|v| looks_like_isbn(v))
+        .or_else(|| identifiers.first())
+        .map(|v| truncate_chars(v.trim(), 80));
+
+    let rights = first_tag_text(opf, "dc:rights").map(|r| truncate_chars(&r, 200));
+
+    EpubMeta {
+        title,
+        creator,
+        publisher,
+        language,
+        published,
+        description,
+        subjects,
+        series,
+        series_index,
+        identifier,
+        rights,
+    }
+}
+
+/// 读取 EPUB 内嵌元数据与封面（同一 ZIP 只打开一次）；无 OPF 或解析失败返回 `Ok(None)`。
+/// 仅读元数据与封面资源，不解压正文；不回写源文件。
+pub fn read_epub_package(path: &Path) -> Result<Option<EpubPackage>, String> {
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+    let Some(opf) = read_opf_from_archive(&mut archive)? else {
         return Ok(None);
     };
-    Ok(Some(EpubMeta {
-        title: tag_text(&opf, "dc:title"),
-        creator: tag_text(&opf, "dc:creator"),
-    }))
+    let meta = parse_epub_opf(&opf);
+
+    let items = parse_manifest_items(&opf);
+    let cover = pick_cover_href(&items, &opf).and_then(|href| {
+        let ext = href.rsplit('.').next().unwrap_or("png").to_lowercase();
+        resolve_entry(&mut archive, &href).map(|bytes| (bytes, ext))
+    });
+
+    Ok(Some(EpubPackage { meta, cover }))
 }
 
 /// 在压缩包内按 href 定位封面条目：先按原样包名匹配，再按 basename 兜底匹配。
@@ -523,24 +812,4 @@ fn resolve_entry(archive: &mut ZipArchive<File>, href: &str) -> Option<Vec<u8>> 
         }
     }
     None
-}
-
-/// 读取 EPUB 内嵌封面图片字节及其扩展名；无封面或解析失败返回 `Ok(None)`。
-/// 仅读封面资源，不解压正文；不回写源文件。
-pub fn read_epub_cover(path: &Path) -> Result<Option<(Vec<u8>, String)>, String> {
-    let Some(opf) = read_opf_text(path)? else {
-        return Ok(None);
-    };
-    let items = parse_manifest_items(&opf);
-    let Some(href) = pick_cover_href(&items, &opf) else {
-        return Ok(None);
-    };
-    let ext = href.rsplit('.').next().unwrap_or("png").to_lowercase();
-
-    let file = File::open(path).map_err(|e| e.to_string())?;
-    let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
-    let Some(bytes) = resolve_entry(&mut archive, &href) else {
-        return Ok(None);
-    };
-    Ok(Some((bytes, ext)))
 }

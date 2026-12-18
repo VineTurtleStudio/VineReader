@@ -47,57 +47,96 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// 把一条归集条目写入书库：散图文件夹先缓存首张封面，再按内容指纹重关联。
-/// 复用目录扫描与拖放 / 选文件两条入库入口。
-fn ingest_entry(
-    state: &DbState,
-    entry: &mut BookEntry,
+/// 导入进度事件负载（Tauri 事件 `import-progress`）。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportProgress {
+    /// scanning：遍历目录；ingesting：逐本解析并入库。
+    phase: String,
+    current: usize,
+    total: usize,
+    title: String,
+}
+
+fn emit_import_progress(
+    app: &tauri::AppHandle,
+    phase: &str,
+    current: usize,
+    total: usize,
+    title: &str,
+) {
+    let _ = app.emit(
+        "import-progress",
+        ImportProgress {
+            phase: phase.to_string(),
+            current,
+            total,
+            title: title.to_string(),
+        },
+    );
+}
+
+/// 一条已解析好的待入库记录（元数据 / 封面已就绪，等待批量事务写入）。
+struct PreparedBook {
+    entry: BookEntry,
     added_at: i64,
-    source_id: &str,
-) -> Result<(), String> {
+    fingerprint: Option<String>,
+}
+
+/// 解析单条归集条目：散图首图入封面缓存、EPUB / 漫画内嵌元数据与封面提取、计算内容指纹。
+/// 不写数据库，供批量入库合并为单次事务提交；解析失败静默回退，不阻断其余条目。
+fn prepare_entry(state: &DbState, mut entry: BookEntry, added_at: i64, source_id: &str) -> PreparedBook {
     entry.source_id = source_id.to_string();
 
     // 散图文件夹：归集时已算出首张图路径，直接复制进封面缓存目录，书架经 asset 协议读取缓存。
     if entry.format == "folder" {
         if let Some(src_image) = entry.cover_path.clone() {
-            if let Ok(cached) = state.cache_copy_cover(&entry.id, &Path::new(&src_image)) {
+            if let Ok(cached) = state.store_copy_cover(&entry.id, &Path::new(&src_image)) {
                 entry.cover_path = Some(cached);
             }
         }
     }
 
-    // 漫画压缩包：优先读取包内 ComicInfo.xml 作为标题 / 作者兜底；
+    // 漫画压缩包：读取包内 ComicInfo.xml 作为标题 / 作者 / 出版信息；
     // 已存在本地手动标题不被覆盖（入库指纹重关联仅刷新格式与路径）。
     const COMIC_FORMATS: &[&str] = &["cbz", "cbt", "cb7", "cbr"];
     if COMIC_FORMATS.contains(&entry.format.as_str()) {
         let p = library::normalize_path(&entry.file_path);
         if let Ok(Some(meta)) = archive::read_comic_info(&p) {
-            if let Some(title) = meta.title.filter(|t| !t.trim().is_empty()) {
+            if let Some(title) = meta.title.clone().filter(|t| !t.trim().is_empty()) {
                 entry.title = title;
             }
-            if let Some(writer) = meta.writer.filter(|w| !w.trim().is_empty()) {
+            if let Some(writer) = meta.writer.clone().filter(|w| !w.trim().is_empty()) {
                 entry.author = writer;
+            }
+            let embedded = archive::comic_to_embedded(&meta);
+            if !embedded.is_empty() {
+                entry.embedded_meta = Some(embedded);
             }
         }
     }
 
-    // EPUB：读取包内 OPF 的内嵌书名 / 作者作为兜底，并提取内嵌封面落入本地缓存；
-    // 解析失败沿用文件名 / 既有封面。封面限 8MB，避免异常大包压垮缓存目录。
+    // EPUB：一次解包同时读取 OPF 元数据 / 封面；解析失败沿用文件名 / 既有封面。
+    // 封面限 8MB，避免异常大包压垮缓存目录。
     if entry.format == "epub" {
         let p = library::normalize_path(&entry.file_path);
-        if let Ok(Some(meta)) = archive::read_epub_meta(&p) {
-            if let Some(title) = meta.title.filter(|t| !t.trim().is_empty()) {
+        if let Ok(Some(pkg)) = archive::read_epub_package(&p) {
+            if let Some(title) = pkg.meta.title.clone().filter(|t| !t.trim().is_empty()) {
                 entry.title = title;
             }
-            if let Some(creator) = meta.creator.filter(|w| !w.trim().is_empty()) {
+            if let Some(creator) = pkg.meta.creator.clone().filter(|w| !w.trim().is_empty()) {
                 entry.author = creator;
             }
-        }
-        if let Ok(Some((cover, ext))) = archive::read_epub_cover(&p) {
-            const COVER_MAX_BYTES: usize = 8 * 1024 * 1024;
-            if !cover.is_empty() && cover.len() <= COVER_MAX_BYTES {
-                if let Ok(cached) = state.cache_cover_bytes(&entry.id, &cover, &ext) {
-                    entry.cover_path = Some(cached);
+            let embedded = pkg.meta.to_embedded();
+            if !embedded.is_empty() {
+                entry.embedded_meta = Some(embedded);
+            }
+            if let Some((cover, ext)) = pkg.cover {
+                const COVER_MAX_BYTES: usize = 8 * 1024 * 1024;
+                if !cover.is_empty() && cover.len() <= COVER_MAX_BYTES {
+                    if let Ok(cached) = state.store_cover_bytes(&entry.id, &cover, &ext) {
+                        entry.cover_path = Some(cached);
+                    }
                 }
             }
         }
@@ -109,13 +148,68 @@ fn ingest_entry(
     } else {
         fingerprint::file_fingerprint(&library::normalize_path(&entry.file_path))
     };
-    state.upsert_book(entry, added_at, fp.as_deref())
+    PreparedBook {
+        entry,
+        added_at,
+        fingerprint: fp,
+    }
+}
+
+/// 批量解析并入库：所有条目解析完成后在同一个数据库事务中写入，并上报进度事件。
+/// 单条失败只记录日志并跳过，不影响其余条目。
+fn ingest_batch(
+    state: &DbState,
+    items: Vec<(BookEntry, i64, String)>,
+    app: Option<&tauri::AppHandle>,
+) {
+    let total = items.len();
+    if total == 0 {
+        return;
+    }
+    if let Some(app) = app {
+        emit_import_progress(app, "ingesting", 0, total, "");
+    }
+    let mut prepared: Vec<(BookEntry, i64, Option<String>)> = Vec::with_capacity(total);
+    for (i, (entry, added_at, source_id)) in items.into_iter().enumerate() {
+        let title = entry.title.clone();
+        let done = prepare_entry(state, entry, added_at, &source_id);
+        prepared.push((done.entry, done.added_at, done.fingerprint));
+        if let Some(app) = app {
+            // 每 10 本或首尾各报一次，避免 2500 本逐条发事件把 IPC 刷满。
+            if i == 0 || (i + 1) % 10 == 0 || i + 1 == total {
+                emit_import_progress(app, "ingesting", i + 1, total, &title);
+            }
+        }
+    }
+    let results = state.upsert_books(&prepared);
+    for (idx, res) in results.into_iter().enumerate() {
+        if let Err(e) = res {
+            let title = prepared.get(idx).map(|(b, _, _)| b.title.as_str()).unwrap_or("");
+            eprintln!("[VineReader] 入库失败，已跳过（{title}）：{e}");
+        }
+    }
+}
+
+/// 单条入库（在线导入等单文件入口复用批量流程）。
+fn ingest_entry(
+    state: &DbState,
+    entry: &mut BookEntry,
+    added_at: i64,
+    source_id: &str,
+) -> Result<(), String> {
+    let prepared = prepare_entry(state, entry.clone(), added_at, source_id);
+    let result = state.upsert_book(&prepared.entry, prepared.added_at, prepared.fingerprint.as_deref());
+    if result.is_ok() {
+        *entry = prepared.entry;
+    }
+    result
 }
 
 /// 扫描本地目录，将识别到的条目写入书库，并返回当前书库列表。
-/// 扫描只读源文件，不修改、不回写；路径白名单与越界校验在书库目录接入后补齐。
+/// 扫描与入库放到阻塞线程池执行，避免大批量导入时阻塞窗口事件循环；进度经 `import-progress` 上报。
 #[tauri::command]
 async fn scan_directory(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     dir: String,
 ) -> Result<Vec<BookEntry>, String> {
@@ -123,54 +217,63 @@ async fn scan_directory(
     if !path.is_dir() {
         return Err("不是有效的文件夹".to_string());
     }
-    let added_at = now_secs();
-    let source_id = state.upsert_source(&path.to_string_lossy(), "dir", added_at)?;
-    let mut entries = library::scan_directory(&path);
-    for entry in &mut entries {
-        // 单条入库失败不阻断其余条目：坏文件 / 权限问题仅跳过并留痕，待诊断排查。
-        if let Err(e) = ingest_entry(&state, entry, added_at, &source_id) {
-            eprintln!("[VineReader] 入库失败，已跳过：{}", e);
-        }
-    }
-    state.list_books()
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<BookEntry>, String> {
+        let added_at = now_secs();
+        let source_id = state.upsert_source(&path.to_string_lossy(), "dir", added_at)?;
+        emit_import_progress(&app, "scanning", 0, 0, "");
+        let entries = library::scan_directory(&path);
+        let items: Vec<(BookEntry, i64, String)> = entries
+            .into_iter()
+            .map(|e| (e, added_at, source_id.clone()))
+            .collect();
+        ingest_batch(&state, items, Some(&app));
+        state.list_books()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 把拖入 / 选择的本地文件或文件夹路径加入书库；不可识别或不存在的路径跳过。
 /// 只读源文件，不修改、不回写；与目录扫描共用同一套指纹重关联与封面缓存。
 #[tauri::command]
 async fn add_paths(
+    app: tauri::AppHandle,
     state: tauri::State<'_, DbState>,
     paths: Vec<String>,
 ) -> Result<Vec<BookEntry>, String> {
-    let added_at = now_secs();
-    for raw in paths {
-        if library::path_traverses(&raw) {
-            continue;
-        }
-        let p = library::normalize_path(&raw);
-        if !p.exists() {
-            continue;
-        }
-        let p_str = p.to_string_lossy().into_owned();
-        if p.is_dir() {
-            let source_id = state.upsert_source(&p_str, "dir", added_at)?;
-            let mut entries = library::scan_directory(&p);
-            for entry in &mut entries {
-                if let Err(e) = ingest_entry(&state, entry, added_at, &source_id) {
-                    eprintln!("[VineReader] 入库失败，已跳过：{}", e);
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<BookEntry>, String> {
+        let added_at = now_secs();
+        let mut items: Vec<(BookEntry, i64, String)> = Vec::new();
+        emit_import_progress(&app, "scanning", 0, 0, "");
+        for raw in paths {
+            if library::path_traverses(&raw) {
+                continue;
+            }
+            let p = library::normalize_path(&raw);
+            if !p.exists() {
+                continue;
+            }
+            let p_str = p.to_string_lossy().into_owned();
+            if p.is_dir() {
+                let source_id = state.upsert_source(&p_str, "dir", added_at)?;
+                let entries = library::scan_directory(&p);
+                for entry in entries {
+                    items.push((entry, added_at, source_id.clone()));
+                }
+            } else if p.is_file() {
+                if let Some(format) = library::detect_format(&p) {
+                    let source_id = state.upsert_source(&p_str, "file", added_at)?;
+                    items.push((library::make_file_entry(&p, format), added_at, source_id));
                 }
             }
-        } else if p.is_file() {
-            if let Some(format) = library::detect_format(&p) {
-                let source_id = state.upsert_source(&p_str, "file", added_at)?;
-                let mut entry = library::make_file_entry(&p, format);
-                if let Err(e) = ingest_entry(&state, &mut entry, added_at, &source_id) {
-                    eprintln!("[VineReader] 入库失败，已跳过：{}", e);
-                }
-            }
         }
-    }
-    state.list_books()
+        ingest_batch(&state, items, Some(&app));
+        state.list_books()
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 返回当前书库全部条目。
@@ -370,48 +473,108 @@ async fn read_archive_entry(
 /// 在线查询某本书的元数据候选（Open Library 优先，Google Books 兜底）。
 /// 仅在用户触发时按需请求；匹配不到返回 `Ok(None)`，不静默覆盖本地记录。
 #[tauri::command]
-fn lookup_metadata(
+async fn lookup_metadata(
     state: tauri::State<'_, DbState>,
     book_id: String,
 ) -> Result<Option<OnlineMeta>, String> {
-    let book = state
-        .get_book(&book_id)?
-        .ok_or_else(|| "书库条目不存在".to_string())?;
-    metadata::lookup(&book.title, &book.author)
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<OnlineMeta>, String> {
+        let book = state
+            .get_book(&book_id)?
+            .ok_or_else(|| "书库条目不存在".to_string())?;
+        Ok(metadata::lookup(&book.title, &book.author)?)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 回填在线校对后的标题 / 作者；若提供封面地址则下载存入本地缓存。
-/// 不回写源电子书文件；未确认前不会改动本地记录。
+/// 网络请求与写盘放到阻塞线程池，打开书籍信息面板时不会卡住界面。
 #[tauri::command]
-fn apply_metadata(
+async fn apply_metadata(
     state: tauri::State<'_, DbState>,
     book_id: String,
     title: String,
     author: String,
     cover_url: Option<String>,
 ) -> Result<(), String> {
-    state.apply_metadata(&book_id, &title, &author)?;
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
+        state.apply_metadata(&book_id, &title, &author)?;
 
-    // 封面为可选附加项：下载 / 写盘失败只留痕，不回滚已回填的标题作者，也不覆盖本地封面。
-    if let Some(url) = cover_url.as_deref() {
-        if !url.trim().is_empty() {
-            match metadata::download_cover(url) {
-                Ok((bytes, ext)) => {
-                    let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
-                    let cover_path = state.covers_dir().join(file_name);
-                    if let Err(e) = std::fs::write(&cover_path, &bytes) {
-                        eprintln!("[VineReader] 封面缓存写入失败：{}", e);
-                    } else if let Some(abs) = cover_path.to_str() {
-                        if let Err(e) = state.set_cover(&book_id, abs) {
-                            eprintln!("[VineReader] 封面回写失败：{}", e);
+        // 封面为可选附加项：下载 / 写盘失败只留痕，不回滚已回填的标题作者，也不覆盖本地封面。
+        if let Some(url) = cover_url.as_deref() {
+            if !url.trim().is_empty() {
+                match metadata::download_cover(url) {
+                    Ok((bytes, ext)) => {
+                        let file_name = format!("{}.{}", library::safe_file_name(&book_id), ext);
+                        let cover_path = state.covers_dir().join(file_name);
+                        if let Err(e) = std::fs::write(&cover_path, &bytes) {
+                            eprintln!("[VineReader] 封面缓存写入失败：{}", e);
+                        } else if let Some(abs) = cover_path.to_str() {
+                            if let Err(e) = state.set_cover(&book_id, abs) {
+                                eprintln!("[VineReader] 封面回写失败：{}", e);
+                            }
                         }
                     }
+                    Err(e) => eprintln!("[VineReader] 在线封面下载失败，保留本地封面：{}", e),
                 }
-                Err(e) => eprintln!("[VineReader] 在线封面下载失败，保留本地封面：{}", e),
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// 合并保存从文件内部读到的出版元数据（打开时补充提取的 PDF / MOBI 等），返回更新后的条目。
+#[tauri::command]
+async fn save_embedded_meta(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    meta: library::EmbeddedMeta,
+) -> Result<Option<BookEntry>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.merge_embedded_meta(&book_id, &meta))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// 从源文件重新读取内嵌出版信息并合并入库（EPUB 的 OPF / 漫画包的 ComicInfo.xml）。
+/// 用于给旧版入库、尚未保存 meta_json 的条目按需补全；在后台线程执行，不阻塞界面。
+#[tauri::command]
+async fn refresh_embedded_meta(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+) -> Result<Option<BookEntry>, String> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || -> Result<Option<BookEntry>, String> {
+        let Some(book) = state.get_book(&book_id)? else {
+            return Ok(None);
+        };
+        let path = Path::new(&book.file_path);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let format = book.format.to_lowercase();
+        let meta = match format.as_str() {
+            "epub" => archive::read_epub_package(path)
+                .ok()
+                .flatten()
+                .map(|pkg| pkg.meta.to_embedded()),
+            "cbz" | "cbr" | "cb7" | "cbt" => archive::read_comic_info(path)
+                .ok()
+                .flatten()
+                .map(|m| archive::comic_to_embedded(&m)),
+            _ => None,
+        };
+        match meta {
+            Some(m) if !m.is_empty() => state.merge_embedded_meta(&book_id, &m),
+            _ => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// 把书库与批注序列化为 JSON 备份，写出到用户选定的路径；不改动任何源电子书文件。
@@ -624,6 +787,8 @@ pub fn run() {
             read_archive_entry,
             lookup_metadata,
             apply_metadata,
+            save_embedded_meta,
+            refresh_embedded_meta,
             export_library,
             import_library,
             add_paths,

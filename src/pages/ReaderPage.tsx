@@ -20,6 +20,8 @@ interface ReaderPageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 元数据回填成功后回调，便于刷新书架。 */
   onMetadataApplied?: () => void;
+  /** 阶段从文件内部补写元数据后回传更新后的完整条目。 */
+  onBookUpdated?: (book: BookMeta) => void;
   /** 当前主题模式，透传给文字书阶段做正文配色。 */
   theme: ThemeMode;
 }
@@ -30,6 +32,7 @@ export function ReaderPage({
   onCoverSaved,
   onProgress,
   onMetadataApplied,
+  onBookUpdated,
   theme,
 }: ReaderPageProps) {
   const [panel, setPanel] = useState<Panel>("none");
@@ -54,10 +57,20 @@ export function ReaderPage({
       const isSpace = e.key === " ";
       if (isSpace && target instanceof HTMLButtonElement) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === "ArrowLeft" || e.key === "PageUp" || (isSpace && e.shiftKey)) {
+      const rtl = navRef.current?.isRtl?.() ?? false;
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        // RTL 书（日漫等）下一页在左边，左右方向键按页面物理方向映射。
+        if (rtl) navRef.current?.next();
+        else navRef.current?.prev();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        if (rtl) navRef.current?.prev();
+        else navRef.current?.next();
+      } else if (e.key === "PageUp" || (isSpace && e.shiftKey)) {
         e.preventDefault();
         navRef.current?.prev();
-      } else if (e.key === "ArrowRight" || e.key === "PageDown" || (isSpace && !e.shiftKey)) {
+      } else if (e.key === "PageDown" || (isSpace && !e.shiftKey)) {
         e.preventDefault();
         navRef.current?.next();
       } else if (e.key === "Home") {
@@ -153,6 +166,7 @@ export function ReaderPage({
               book={book}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
+              onBookUpdated={onBookUpdated}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
@@ -191,6 +205,7 @@ export function ReaderPage({
               theme={theme}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
+              onBookUpdated={onBookUpdated}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
@@ -209,7 +224,11 @@ export function ReaderPage({
           />
         )}
         {panel === "metadata" && (
-          <MetadataPanel book={book} onApplied={() => onMetadataApplied?.()} />
+          <MetadataPanel
+            book={book}
+            onApplied={() => onMetadataApplied?.()}
+            onBookUpdated={onBookUpdated}
+          />
         )}
       </div>
     </main>

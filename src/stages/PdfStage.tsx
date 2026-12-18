@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { BookMeta } from "../types/book";
+import type { BookMeta, EmbeddedMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8, extFromBlob } from "../lib/reader";
 import { reportOpenFailure } from "../lib/diagnostics";
@@ -23,6 +23,19 @@ interface PdfStageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 注册翻页命令，供键盘左右翻页。 */
   onNavReady?: (nav: StageNav | null) => void;
+  /** 从 PDF 文档信息提取到内嵌元数据并写回书库后回调。 */
+  onBookUpdated?: (book: BookMeta) => void;
+}
+
+/** 把 PDF 日期字符串（D:YYYYMMDDHHmmSS…）转成 YYYY-MM-DD；无法解析时原样返回。 */
+function pdfDate(raw: string): string {
+  const m = /^D?:?(\d{4})(\d{2})?(\d{2})?/.exec(raw.trim());
+  if (!m) return raw.trim();
+  return [m[1], m[2], m[3]].filter(Boolean).join("-");
+}
+
+function pdfText(v: unknown): string {
+  return typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
 }
 
 /** PDF 缩放系数上下限与步长；系数作用于适应基准之上，1 即完全适应。 */
@@ -40,7 +53,7 @@ function isPasswordError(e: unknown): boolean {
   return msg.includes("password") || msg.includes("encrypted") || msg.includes("wrong");
 }
 
-export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStageProps) {
+export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpdated }: PdfStageProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvas0Ref = useRef<HTMLCanvasElement>(null);
   const canvas1Ref = useRef<HTMLCanvasElement>(null);
@@ -55,6 +68,8 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
   onProgressRef.current = onProgress;
   const onNavRef = useRef(onNavReady);
   onNavRef.current = onNavReady;
+  const onBookUpdatedRef = useRef(onBookUpdated);
+  onBookUpdatedRef.current = onBookUpdated;
 
   const [numPages, setNumPages] = useState(0);
   const [index, setIndex] = useState(0);
@@ -124,6 +139,56 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
       setNeedsPassword(false);
       setLoading(false);
       setDocTick((t) => t + 1);
+
+      // 读取 PDF 文档信息与 XMP 元数据，补写出版社 / 日期 / 语言 / 简介等出版信息。
+      void (async () => {
+        try {
+          const md = await doc.getMetadata();
+          const info = (md.info ?? {}) as unknown as Record<string, unknown>;
+          const xmp = md.metadata as unknown as { get?: (name: string) => string } | null;
+          const getXmp = (name: string) => {
+            try {
+              return pdfText(xmp?.get?.(name));
+            } catch {
+              return "";
+            }
+          };
+          const out: EmbeddedMeta = {};
+          const publisher = getXmp("dc:publisher") || pdfText(info.Publisher);
+          if (publisher) out.publisher = publisher;
+          const publishedRaw =
+            getXmp("xmp:CreateDate") || getXmp("dc:date") || pdfText(info.CreationDate);
+          if (publishedRaw) out.published = pdfDate(publishedRaw);
+          const language = getXmp("dc:language") || pdfText(info.Language);
+          if (language) out.language = language;
+          const description = (getXmp("dc:description") || pdfText(info.Subject)).slice(0, 2000);
+          if (description) out.description = description;
+          const subjects = pdfText(info.Keywords)
+            .split(/[;,，；、]+/)
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 20);
+          if (subjects.length) out.subjects = subjects;
+          const identifier = getXmp("dc:identifier") || pdfText(info.ISBN);
+          if (identifier) out.identifier = identifier;
+          if (Object.keys(out).length === 0) return;
+          const existing = book.embeddedMeta;
+          const needsMeta =
+            !existing ||
+            (!existing.publisher &&
+              !existing.description &&
+              !existing.language &&
+              !(existing.subjects && existing.subjects.length > 0));
+          if (!needsMeta) return;
+          const updated = await call<BookMeta | null>("save_embedded_meta", {
+            bookId: book.id,
+            meta: out,
+          });
+          if (updated && !cancelled) onBookUpdatedRef.current?.(updated);
+        } catch {
+          // 文档信息缺失或格式特殊时忽略。
+        }
+      })();
     })().catch((e) => {
       if (cancelled) return;
       const msg = e instanceof Error ? e.message : String(e);
@@ -345,6 +410,17 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
     setPdfLayout(nextLayout);
   };
 
+  // 点击画布左右两侧翻页；有文字选区（拖选）时忽略。
+  const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 1 / 3) prev();
+    else if (ratio > 2 / 3) next();
+  };
+
   return (
     <div className="stage-wrap">
       {error && (
@@ -383,6 +459,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady }: PdfStag
           <div
             ref={scrollRef}
             className={`stage-canvas stage-canvas--pdf stage-canvas--pdf-${layout}`}
+            onClick={onCanvasClick}
           >
             <div className="pdf-pages">
               <canvas ref={canvas0Ref} />

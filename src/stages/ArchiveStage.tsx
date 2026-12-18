@@ -396,6 +396,18 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     setComicLayout(nextLayout);
   };
 
+  // 翻页模式下点击画布左右两侧翻页；纵向滚动模式与有文字选区时忽略。
+  const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (layout === "scroll") return;
+    if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
+    if (window.getSelection()?.toString().trim()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = (e.clientX - rect.left) / rect.width;
+    if (ratio < 1 / 3) prev();
+    else if (ratio > 2 / 3) next();
+  };
+
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();
     if (!passwordInput) return;
@@ -462,7 +474,9 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
               })}
             </div>
           ) : (
-            <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}>
+            <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}
+              onClick={onCanvasClick}
+            >
               {visible.map((i) => {
                 const name = images[i];
                 const url = urlCache.current.get(name);

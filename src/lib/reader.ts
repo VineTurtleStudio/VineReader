@@ -1,5 +1,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { call } from "./tauri";
+// 使用本地 vendor 的 foliate-js：补充了混合版式（部分固定页 + 正文可重排）EPUB 判定。
+import "../vendor/foliate-js/view.js";
+import type { EmbeddedMeta } from "../types/book";
 
 /** 目录条目（toc 项可能嵌套子项；字段容错读取）。 */
 export interface TocItem {
@@ -30,6 +33,11 @@ export type FoliateViewHandle = HTMLElement & {
   close?: () => void;
   goLeft(): void;
   goRight(): void;
+  /** 按阅读顺序（尊重 RTL / 书脊方向）翻到上一页 / 下一页。 */
+  prev(): Promise<unknown>;
+  next(): Promise<unknown>;
+  /** 混合版式 EPUB 被判定为固定版式后为 true。 */
+  isFixedLayout?: boolean;
   /** 跳转到目录项 href 或章节索引。 */
   goTo(target: string | number): Promise<unknown>;
   /** 按全书进度比例（0–1）定位到对应章节与锚点。 */
@@ -56,6 +64,9 @@ export type FoliateViewHandle = HTMLElement & {
     metadata?: FolitateMetadata;
     getCover?: () => Promise<Blob | null>;
     toc?: TocItem[];
+    dir?: string;
+    rendition?: { layout?: string };
+    sections?: Array<{ linear?: unknown; fixedLayout?: boolean }>;
   };
 };
 
@@ -115,6 +126,13 @@ export interface FolitateMetadata {
   creator?: unknown;
   author?: unknown;
   language?: unknown;
+  publisher?: unknown;
+  published?: unknown;
+  description?: unknown;
+  subject?: unknown;
+  belongsTo?: unknown;
+  identifier?: unknown;
+  rights?: unknown;
 }
 
 /** 读取本地文件为 File。后端以原始字节（ArrayBuffer）经二进制 IPC 返回。 */
@@ -193,9 +211,78 @@ export function metadataCreator(m?: FolitateMetadata): string {
   const raw = m?.creator ?? m?.author;
   if (typeof raw === "string") return raw;
   if (Array.isArray(raw)) {
-    return raw.filter((x): x is string => typeof x === "string").join("、");
+    return raw
+      .map((x) => (typeof x === "string" ? x : pickMetaText(x)))
+      .filter(Boolean)
+      .join("、");
+  }
+  return pickMetaText(raw);
+}
+
+/** 从 foliate 的元数据值（字符串 / 对象 / 语言映射）中取一段可读文本。 */
+function pickMetaText(raw: unknown): string {
+  if (typeof raw === "string") return raw.trim();
+  if (Array.isArray(raw)) return raw.map(pickMetaText).filter(Boolean).join("、");
+  if (raw && typeof raw === "object") {
+    const o = raw as Record<string, unknown>;
+    for (const key of ["name", "value", "zh", "en", "ja"]) {
+      const v = pickMetaText(o[key]);
+      if (v) return v;
+    }
+    const first = Object.values(o).map(pickMetaText).find(Boolean);
+    if (first) return first;
   }
   return "";
+}
+
+function pickMetaList(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map(pickMetaText).filter(Boolean);
+  }
+  const one = pickMetaText(raw);
+  return one ? [one] : [];
+}
+
+function stripHtmlTags(input: string): string {
+  return input
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** 从 foliate 解析出的 EPUB/MOBI/FB2 元数据中提取出版信息，无内容时返回 null。 */
+export function extractEmbeddedFromFoliate(m?: FolitateMetadata): EmbeddedMeta | null {
+  if (!m) return null;
+  const raw = m as unknown as Record<string, unknown>;
+  const publisher = pickMetaText(raw.publisher);
+  const languages = pickMetaList(raw.language);
+  const published = pickMetaText(raw.published);
+  const description = stripHtmlTags(pickMetaText(raw.description)).slice(0, 2000);
+  const subjects = pickMetaList(raw.subject).slice(0, 20);
+  const belongs = (raw.belongsTo ?? {}) as {
+    series?: Array<Record<string, unknown>>;
+    collection?: Array<Record<string, unknown>>;
+  };
+  const seriesItem = belongs.series?.[0] ?? belongs.collection?.[0];
+  const series = seriesItem ? pickMetaText(seriesItem.name) : "";
+  const positionRaw = seriesItem?.position;
+  const seriesIndex =
+    typeof positionRaw === "number" && Number.isFinite(positionRaw)
+      ? String(positionRaw)
+      : pickMetaText(positionRaw);
+  const identifier = pickMetaText(raw.identifier);
+  const rights = pickMetaText(raw.rights);
+  const out: EmbeddedMeta = {};
+  if (publisher) out.publisher = publisher;
+  if (languages[0]) out.language = languages[0];
+  if (published) out.published = published;
+  if (description) out.description = description;
+  if (subjects.length) out.subjects = subjects;
+  if (series) out.series = series;
+  if (seriesIndex) out.seriesIndex = seriesIndex;
+  if (identifier) out.identifier = identifier;
+  if (rights) out.rights = rights;
+  return Object.keys(out).length ? out : null;
 }
 
 /** 把后端返回的本地封面绝对路径转成 WebView 可访问的 asset 协议地址。 */

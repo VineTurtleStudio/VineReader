@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { call, isTauri } from "../lib/tauri";
@@ -20,6 +21,14 @@ interface ShelfPageProps {
   books: BookMeta[];
   onOpenBook: (book: BookMeta) => void;
   onRefresh: () => Promise<void>;
+}
+
+/** 后端 `import-progress` 事件负载。 */
+interface ImportProgress {
+  phase: string;
+  current: number;
+  total: number;
+  title: string;
 }
 
 /** 首批与每批渲染的卡片数；大书库分批追加，控制首屏 DOM 与图片并发。 */
@@ -133,6 +142,8 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [sort, setSort] = useState<SortKey>("recent");
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [importingFiles, setImportingFiles] = useState(false);
+  const [progress, setProgress] = useState<ImportProgress | null>(null);
   const [diagnosing, setDiagnosing] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -140,9 +151,37 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   const [onlineOpen, setOnlineOpen] = useState(false);
   const pageRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
+  /** 导入进行中标记（ref 供原生拖放回调读取最新值，避免闭包过期）。 */
+  const busyRef = useRef(false);
+  const booksRef = useRef(books);
+  booksRef.current = books;
 
   const visible = filterAndSort(books, { keyword, group, sort });
   const hasMore = limit < visible.length;
+  const importBusy = scanning || importingFiles;
+  const importTotal = progress?.phase === "ingesting" ? progress.total : 0;
+  const importPct =
+    importTotal > 0 ? Math.min(100, Math.round(((progress?.current ?? 0) / importTotal) * 100)) : 0;
+
+  // 订阅后端导入进度：扫描阶段显示状态，解析入库阶段显示 x / 总数与当前书名。
+  useEffect(() => {
+    if (!isTauri()) return;
+    let unlisten: (() => void) | null = null;
+    let cancelled = false;
+    listen<ImportProgress>("import-progress", (event) => {
+      if (cancelled) return;
+      setProgress(event.payload);
+    })
+      .then((fn) => {
+        if (cancelled) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
 
   // 筛选 / 排序 / 关键词变化时重置分批。
   useEffect(() => {
@@ -243,17 +282,24 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
   };
 
   const handleDrop = async (paths: string[]) => {
-    if (paths.length === 0) return;
+    if (paths.length === 0 || busyRef.current) return;
+    busyRef.current = true;
+    setImportingFiles(true);
     setError(null);
     setNotice(null);
+    setProgress(null);
     try {
-      const beforeIds = new Set(books.map((b) => b.id));
+      const beforeIds = new Set(booksRef.current.map((b) => b.id));
       const list = await addPaths(paths);
       const added = list.filter((b) => !beforeIds.has(b.id)).length;
       await onRefresh();
       setNotice(added > 0 ? `已导入 ${added} 本` : "没有新的书籍可导入");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      busyRef.current = false;
+      setImportingFiles(false);
+      setProgress(null);
     }
   };
 
@@ -307,8 +353,12 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
       setError("此功能仅桌面端可用。");
       return;
     }
+    if (busyRef.current) return;
+    busyRef.current = true;
     setScanning(true);
     setError(null);
+    setNotice(null);
+    setProgress(null);
     try {
       const dir = await open({ directory: true, multiple: false });
       if (typeof dir === "string") {
@@ -318,7 +368,9 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
+      busyRef.current = false;
       setScanning(false);
+      setProgress(null);
     }
   };
 
@@ -346,12 +398,44 @@ export function ShelfPage({ books, onOpenBook, onRefresh }: ShelfPageProps) {
             type="button"
             className="btn btn-primary"
             onClick={pickAndScan}
-            disabled={scanning}
+            disabled={importBusy}
           >
-            {scanning ? "扫描中…" : "导入文件夹"}
+            {scanning ? "导入中…" : "导入文件夹"}
           </button>
         </div>
       </header>
+      {/* 有进度事件或正在导入时展示，避免命令收尾与事件到达的时间差导致闪烁。 */}
+      {(importBusy || progress) && (
+        <div className="import-progress" role="status" aria-live="polite">
+          <div className="import-progress-row">
+            <span className="import-progress-text">
+              {!progress
+                ? "正在准备导入…"
+                : progress.phase === "scanning"
+                  ? "正在扫描文件夹…"
+                  : progress.phase === "ingesting"
+                    ? importTotal > 0
+                      ? `正在解析并入库 ${progress.current} / ${importTotal}`
+                      : "正在准备入库…"
+                    : "正在导入…"}
+            </span>
+            {progress?.phase === "ingesting" && progress.title && (
+              <span className="import-progress-title" title={progress.title}>
+                {progress.title}
+              </span>
+            )}
+            {importTotal > 0 && <span className="import-progress-pct">{importPct}%</span>}
+          </div>
+          <div
+            className={`import-progress-track${importTotal > 0 ? "" : " is-indeterminate"}`}
+          >
+            <div
+              className="import-progress-bar"
+              style={importTotal > 0 ? { width: `${importPct}%` } : undefined}
+            />
+          </div>
+        </div>
+      )}
       {error && (
         <p className="shelf-error" role="alert">
           {error}

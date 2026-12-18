@@ -5,13 +5,13 @@
 
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
-use crate::library::BookEntry;
+use crate::library::{BookEntry, EmbeddedMeta};
 
 /// 一条本地批注：书签 / 高亮 / 笔记。
 /// 锚点以 JSON 字符串存放（位置、页码、片段等），具体结构随阅读内核而定。
@@ -150,11 +150,106 @@ fn fallback_group_dir(dir: &Path) -> PathBuf {
     }
 }
 
+/// 把内嵌元数据序列化为库内 JSON；空对象存 NULL。
+fn meta_to_json(meta: &Option<EmbeddedMeta>) -> Option<String> {
+    meta.as_ref()
+        .filter(|m| !m.is_empty())
+        .and_then(|m| serde_json::to_string(m).ok())
+}
+
+/// 从库内 JSON 还原内嵌元数据；解析失败按无处理，不阻断列表加载。
+fn meta_from_json(raw: Option<String>) -> Option<EmbeddedMeta> {
+    let raw = raw?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str::<EmbeddedMeta>(&raw)
+        .ok()
+        .filter(|m| !m.is_empty())
+}
+
+/// 单条 upsert 实现（在给定连接或事务上执行）。
+fn upsert_book_conn(
+    conn: &Connection,
+    entry: &BookEntry,
+    added_at: i64,
+    fingerprint: Option<&str>,
+) -> Result<(), String> {
+    let source_id: Option<&str> = if entry.source_id.is_empty() {
+        None
+    } else {
+        Some(&entry.source_id)
+    };
+    let meta_json = meta_to_json(&entry.embedded_meta);
+
+    if let Some(fp) = fingerprint {
+        let existing = conn
+            .query_row::<String, _, _>("SELECT id FROM books WHERE hash = ?1", [fp], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        if let Some(existing_id) = existing {
+            // 重关联保留用户已填的标题 / 作者、既有封面，更新当前路径、格式与来源。
+            conn.execute(
+                r#"
+                UPDATE books
+                SET format = ?1, file_path = ?2,
+                    cover_path = COALESCE(cover_path, ?3),
+                    source_id = COALESCE(?5, source_id),
+                    meta_json = COALESCE(?6, meta_json)
+                WHERE id = ?4
+                "#,
+                (
+                    &entry.format,
+                    &entry.file_path,
+                    &entry.cover_path,
+                    &existing_id,
+                    source_id,
+                    &meta_json,
+                ),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+    }
+
+    conn.execute(
+        r#"
+        INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id, meta_json)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10)
+        ON CONFLICT(id) DO UPDATE SET
+            format     = excluded.format,
+            file_path  = excluded.file_path,
+            cover_path = COALESCE(excluded.cover_path, books.cover_path),
+            source_id  = COALESCE(excluded.source_id, books.source_id),
+            meta_json  = COALESCE(excluded.meta_json, books.meta_json)
+        "#,
+        (
+            &entry.id,
+            &entry.title,
+            &entry.author,
+            &entry.format,
+            &entry.cover_path,
+            &entry.file_path,
+            added_at,
+            fingerprint,
+            source_id,
+            &meta_json,
+        ),
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
 /// 全局数据库状态。命令通过 `State<'_, DbState>` 访问。
+/// 内部共享同一连接与目录，克隆代价很低，可用于 `spawn_blocking` 后台任务。
+#[derive(Clone)]
 pub struct DbState {
-    conn: Mutex<Connection>,
-    covers_dir: PathBuf,
-    open_failures: Mutex<Vec<OpenFailure>>,
+    conn: Arc<Mutex<Connection>>,
+    covers_dir: Arc<PathBuf>,
+    open_failures: Arc<Mutex<Vec<OpenFailure>>>,
 }
 
 impl DbState {
@@ -170,10 +265,15 @@ impl DbState {
         std::fs::create_dir_all(&covers_dir).map_err(|e| e.to_string())?;
 
         let conn = Connection::open(db_path).map_err(|e| e.to_string())?;
+        // WAL + NORMAL 同步：批量入库时不必每条记录都等待落盘，显著加快大书库导入。
+        let _ = conn.execute_batch(
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;",
+        );
+        let _ = conn.busy_timeout(Duration::from_secs(5));
         let state = Self {
-            conn: Mutex::new(conn),
-            covers_dir,
-            open_failures: Mutex::new(Vec::new()),
+            conn: Arc::new(Mutex::new(conn)),
+            covers_dir: Arc::new(covers_dir),
+            open_failures: Arc::new(Mutex::new(Vec::new())),
         };
         state.migrate()?;
         state.backfill_sources()?;
@@ -264,7 +364,7 @@ impl DbState {
 
     /// 封面缓存目录绝对路径。
     pub fn covers_dir(&self) -> &PathBuf {
-        &self.covers_dir
+        self.covers_dir.as_ref()
     }
 
     /// 记录一次打开失败，环形保留最近 50 条，超出丢弃最早记录。
@@ -334,6 +434,17 @@ impl DbState {
             conn.execute("ALTER TABLE books ADD COLUMN source_id TEXT", ())
                 .map_err(|e| e.to_string())?;
         }
+        // 旧库补 `meta_json` 列（书籍内嵌出版信息，JSON 字符串）。
+        let has_meta: bool = conn
+            .prepare("PRAGMA table_info(books)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .any(|c| c.map_or(false, |c| c == "meta_json"));
+        if !has_meta {
+            conn.execute("ALTER TABLE books ADD COLUMN meta_json TEXT", ())
+                .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
@@ -347,69 +458,32 @@ impl DbState {
         fingerprint: Option<&str>,
     ) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let source_id: Option<&str> = if entry.source_id.is_empty() {
-            None
-        } else {
-            Some(&entry.source_id)
+        upsert_book_conn(&conn, entry, added_at, fingerprint)
+    }
+
+    /// 在一个事务里批量写入多条书目；批量导入 2500 本时只需一次提交。
+    /// 返回与入参一一对应的结果，单条失败不影响其他条目。
+    pub fn upsert_books(
+        &self,
+        items: &[(BookEntry, i64, Option<String>)],
+    ) -> Vec<Result<(), String>> {
+        let mut conn = match self.conn.lock() {
+            Ok(c) => c,
+            Err(e) => return items.iter().map(|_| Err(e.to_string())).collect(),
         };
-
-        if let Some(fp) = fingerprint {
-            let existing = conn
-                .query_row::<String, _, _>(
-                    "SELECT id FROM books WHERE hash = ?1",
-                    [fp],
-                    |row| row.get(0),
-                )
-                .optional()
-                .map_err(|e| e.to_string())?;
-            if let Some(existing_id) = existing {
-                // 重关联保留用户已填的标题 / 作者、既有封面，更新当前路径、格式与来源。
-                conn.execute(
-                    r#"
-                    UPDATE books
-                    SET format = ?1, file_path = ?2,
-                        cover_path = COALESCE(cover_path, ?3),
-                        source_id = COALESCE(?5, source_id)
-                    WHERE id = ?4
-                    "#,
-                    (
-                        &entry.format,
-                        &entry.file_path,
-                        &entry.cover_path,
-                        &existing_id,
-                        source_id,
-                    ),
-                )
-                .map(|_| ())
-                .map_err(|e| e.to_string())?;
-                return Ok(());
-            }
+        let tx = match conn.transaction() {
+            Ok(t) => t,
+            Err(e) => return items.iter().map(|_| Err(e.to_string())).collect(),
+        };
+        let mut results = Vec::with_capacity(items.len());
+        for (entry, added_at, fp) in items {
+            results.push(upsert_book_conn(&tx, entry, *added_at, fp.as_deref()));
         }
-
-        conn.execute(
-            r#"
-            INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9)
-            ON CONFLICT(id) DO UPDATE SET
-                format     = excluded.format,
-                file_path  = excluded.file_path,
-                cover_path = COALESCE(excluded.cover_path, books.cover_path),
-                source_id  = COALESCE(excluded.source_id, books.source_id)
-            "#,
-            (
-                &entry.id,
-                &entry.title,
-                &entry.author,
-                &entry.format,
-                &entry.cover_path,
-                &entry.file_path,
-                added_at,
-                fingerprint,
-                source_id,
-            ),
-        )
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        if let Err(e) = tx.commit() {
+            let msg = format!("写入书库失败：{e}");
+            return items.iter().map(|_| Err(msg.clone())).collect();
+        }
+        results
     }
 
     /// 回写某条书目的封面缓存路径；不改动源文件。
@@ -439,9 +513,8 @@ impl DbState {
         .map_err(|e| e.to_string())
     }
 
-    /// 把封面字节写入封面缓存目录并回写记录，返回缓存绝对路径。
-    /// 扩展名不在白名单时回退为 png；调用方负责大小与类型校验。
-    pub fn cache_cover_bytes(&self, book_id: &str, bytes: &[u8], ext: &str) -> Result<String, String> {
+    /// 把封面字节写入封面缓存目录并返回路径，不写数据库；供批量入库与封面保存共用。
+    pub fn store_cover_bytes(&self, book_id: &str, bytes: &[u8], ext: &str) -> Result<String, String> {
         let ext = ext.to_lowercase();
         let ext = if crate::library::COVER_EXTS.contains(&ext.as_str()) {
             ext
@@ -451,20 +524,18 @@ impl DbState {
         let file_name = format!("{}.{}", crate::library::safe_file_name(book_id), ext);
         let dest = self.covers_dir.join(file_name);
         std::fs::write(&dest, bytes).map_err(|e| e.to_string())?;
-        let abs = dest.to_string_lossy().into_owned();
-        self.set_cover(book_id, &abs)?;
-        Ok(abs)
+        Ok(dest.to_string_lossy().into_owned())
     }
 
-    /// 把散图文件夹的首张图复制进封面缓存目录并回写记录，返回缓存绝对路径。
-    /// 源图保持不动；扩展名不在白名单时回退为 png。
-    pub fn cache_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
+    /// 把散图文件夹的首张图复制进封面缓存目录，只写文件不写库；源图保持不动。
+    /// 扩展名不在白名单时回退为 png。
+    pub fn store_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
         let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
         let ext = src
             .extension()
             .and_then(|s| s.to_str())
             .unwrap_or("png");
-        self.cache_cover_bytes(book_id, &bytes, ext)
+        self.store_cover_bytes(book_id, &bytes, ext)
     }
 
     /// 判断给定文件路径是否为已入库的书库条目（白名单校验）。
@@ -505,7 +576,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json
                 FROM books WHERE id = ?1
                 "#,
             )
@@ -523,11 +594,42 @@ impl DbState {
                     added_at: row.get(7)?,
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),
                 })
             })
             .optional()
             .map_err(|e| e.to_string())?;
         Ok(row)
+    }
+
+    /// 合并保存书籍内嵌元数据（不覆盖已有字段的空值），返回更新后的条目。
+    pub fn merge_embedded_meta(
+        &self,
+        id: &str,
+        patch: &EmbeddedMeta,
+    ) -> Result<Option<BookEntry>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let existing: Option<Option<String>> = conn
+            .query_row("SELECT meta_json FROM books WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()
+            .map_err(|e| e.to_string())?;
+        let Some(raw) = existing else {
+            return Ok(None);
+        };
+        let mut meta = meta_from_json(raw).unwrap_or_default();
+        meta.merge_from(patch);
+        if !meta.is_empty() {
+            let json = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
+            conn.execute(
+                "UPDATE books SET meta_json = ?2 WHERE id = ?1",
+                (id, &json),
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        drop(conn);
+        self.get_book(id)
     }
 
     /// 回填在线校对后的标题 / 作者；保留进度、封面与源文件路径，不回写原文件。
@@ -549,7 +651,7 @@ impl DbState {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json
                 FROM books
                 ORDER BY added_at DESC, title ASC
                 "#,
@@ -569,6 +671,7 @@ impl DbState {
                     added_at: row.get(7)?,
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
+                    embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -821,7 +924,11 @@ impl DbState {
                     continue;
                 }
                 let kind = s.get("kind").and_then(|x| x.as_str()).unwrap_or("dir").to_string();
-                let added_at = s.get("added_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                let added_at = s
+                    .get("addedAt")
+                    .or_else(|| s.get("added_at"))
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(0);
                 let exists: i64 = conn
                     .query_row(
                         "SELECT COUNT(*) FROM sources WHERE id = ?1 OR path = ?2",
@@ -857,44 +964,45 @@ impl DbState {
                     continue;
                 }
 
-                let title = b
-                    .get("title")
+                let field = |camel: &str, snake: &str| b.get(camel).or_else(|| b.get(snake));
+                let title = field("title", "title")
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
                 let title = if title.trim().is_empty() { id.clone() } else { title };
-                let author = b
-                    .get("author")
+                let author = field("author", "author")
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
-                let format = b
-                    .get("format")
+                let format = field("format", "format")
                     .and_then(|x| x.as_str())
                     .unwrap_or("txt")
                     .to_string();
-                let cover_path = b.get("cover_path").and_then(|x| x.as_str());
-                let file_path = b
-                    .get("file_path")
+                let cover_path = field("coverPath", "cover_path").and_then(|x| x.as_str());
+                let file_path = field("filePath", "file_path")
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
-                let progress = b
-                    .get("progress")
+                let progress = field("progress", "progress")
                     .and_then(|x| x.as_f64())
                     .unwrap_or(0.0)
                     .clamp(0.0, 1.0);
-                let added_at = b.get("added_at").and_then(|x| x.as_i64()).unwrap_or(0);
-                let source_id = b
-                    .get("source_id")
+                let added_at = field("addedAt", "added_at")
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(0);
+                let source_id = field("sourceId", "source_id")
                     .and_then(|x| x.as_str())
                     .filter(|s| !s.is_empty())
                     .map(|s| s.to_string());
+                let meta_json = field("embeddedMeta", "embedded_meta")
+                    .filter(|m| !m.is_null())
+                    .and_then(|m| serde_json::from_value::<EmbeddedMeta>(m.clone()).ok())
+                    .and_then(|m| meta_to_json(&Some(m)));
 
                 conn.execute(
                     r#"
-                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9)
+                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id, meta_json)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10)
                     "#,
                     (
                         &id,
@@ -906,6 +1014,7 @@ impl DbState {
                         progress,
                         added_at,
                         source_id,
+                        &meta_json,
                     ),
                 )
                 .map(|_| ())
@@ -936,7 +1045,8 @@ impl DbState {
                 }
 
                 let book_id = a
-                    .get("book_id")
+                    .get("bookId")
+                    .or_else(|| a.get("book_id"))
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
@@ -960,9 +1070,14 @@ impl DbState {
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
-                let created_at = a.get("created_at").and_then(|x| x.as_i64()).unwrap_or(0);
+                let created_at = a
+                    .get("createdAt")
+                    .or_else(|| a.get("created_at"))
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(0);
                 let updated_at = a
-                    .get("updated_at")
+                    .get("updatedAt")
+                    .or_else(|| a.get("updated_at"))
                     .and_then(|x| x.as_i64())
                     .unwrap_or(created_at);
 

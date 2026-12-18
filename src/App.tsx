@@ -141,6 +141,14 @@ export default function App() {
     setCurrentBook((prev) => (prev && prev.id === bookId ? { ...prev, coverPath } : prev));
   }, []);
 
+  // 阶段从文件内部补写元数据后，用最新条目替换书架与当前记录；保留内存里的实时进度。
+  const handleBookUpdated = useCallback((updated: BookMeta) => {
+    setBooks((prev) => prev.map((b) => (b.id === updated.id ? { ...b, ...updated } : b)));
+    setCurrentBook((prev) =>
+      prev && prev.id === updated.id ? { ...prev, ...updated, progress: prev.progress } : prev,
+    );
+  }, []);
+
   // 阅读进度回写本地书库（不回写源文件），同步更新书架展示。
   const handleProgress = useCallback((bookId: string, progress: number) => {
     void call("update_progress", { bookId, progress }).catch(() => {});
@@ -165,6 +173,7 @@ export default function App() {
             onCoverSaved={handleCoverSaved}
             onProgress={handleProgress}
             onMetadataApplied={refreshBooks}
+            onBookUpdated={handleBookUpdated}
             theme={theme}
           />
         )}
