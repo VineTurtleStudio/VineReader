@@ -5,6 +5,7 @@ import type { View } from "./types/view";
 import { ShelfPage } from "./pages/ShelfPage";
 import { ReaderPage } from "./pages/ReaderPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { AssociationSetupDialog } from "./components/AssociationSetupDialog";
 import { call, isTauri } from "./lib/tauri";
 import { addPaths } from "./lib/books";
 import type { BookMeta } from "./types/book";
@@ -15,6 +16,8 @@ const THEME_ORDER: ThemeMode[] = ["auto", "light", "sepia", "dark", "contrast"];
 
 export default function App() {
   const [view, setView] = useState<View>("shelf");
+  /** 设置作为覆盖层独立开关：打开时占满窗口并用自己的侧栏覆盖原左侧栏，原视图保持挂载。 */
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [currentBook, setCurrentBook] = useState<BookMeta | null>(null);
   const [books, setBooks] = useState<BookMeta[]>([]);
   const [theme, setThemeState] = useState<ThemeMode>(getTheme);
@@ -111,7 +114,10 @@ export default function App() {
       try {
         const added = await addPaths([path]);
         const target = added.find((b) => b.filePath === path);
-        if (target) openBook(target);
+        if (target) {
+          setSettingsOpen(false);
+          openBook(target);
+        }
       } catch {
         // 入库失败不阻断当前书架。
       }
@@ -176,6 +182,19 @@ export default function App() {
 
   const backToShelf = () => setView("shelf");
 
+  // Esc 关闭设置覆盖层；设置页内按 Esc 不会触发被覆盖的阅读器快捷键。
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setSettingsOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [settingsOpen]);
+
   // 手动标记已读 / 未读后只更新内存里的进度，避免为一张卡片重拉整个书库。
   const handleReadState = useCallback((bookId: string, progress: number) => {
     setBooks((prev) =>
@@ -188,36 +207,56 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <SideBar view={view} hasBook={currentBook !== null} onNavigate={setView} theme={theme} onToggleTheme={cycleTheme} />
-      <main className="main-area">
-        {/* 书架常驻挂载：切到阅读器 / 设置时仅隐藏，保留滚动位置、分批数量与筛选条件。 */}
-        <div
-          className="view-host"
-          style={{ display: view === "shelf" ? "contents" : "none" }}
-        >
-          <ShelfPage
-            books={books}
-            active={view === "shelf"}
-            onOpenBook={openBook}
-            onReadOnline={openBook}
-            onRefresh={refreshBooks}
-            onReadStateChange={handleReadState}
-          />
-        </div>
-        {view === "settings" ? (
-          <SettingsPage theme={theme} onThemeChange={applyTheme} onLibraryChanged={refreshBooks} />
-        ) : view === "reader" ? (
-          <ReaderPage
-            book={currentBook}
-            onBack={backToShelf}
-            onCoverSaved={handleCoverSaved}
-            onProgress={handleProgress}
-            onMetadataApplied={refreshBooks}
-            onBookUpdated={handleBookUpdated}
-            theme={theme}
-          />
-        ) : null}
-      </main>
+      <div className="app-shell-layer" style={{ display: settingsOpen ? "none" : "contents" }}>
+        <SideBar
+          view={view}
+          hasBook={currentBook !== null}
+          onNavigate={setView}
+          onOpenSettings={() => setSettingsOpen(true)}
+          theme={theme}
+          onToggleTheme={cycleTheme}
+        />
+        <main className="main-area">
+          {/* 书架常驻挂载：切到阅读器 / 设置时仅隐藏，保留滚动位置、分批数量与筛选条件。 */}
+          <div
+            className="view-host"
+            style={{ display: view === "shelf" ? "contents" : "none" }}
+          >
+            <ShelfPage
+              books={books}
+              active={view === "shelf" && !settingsOpen}
+              onOpenBook={openBook}
+              onReadOnline={openBook}
+              onRefresh={refreshBooks}
+              onReadStateChange={handleReadState}
+            />
+          </div>
+          {view === "reader" && (
+            <ReaderPage
+              book={currentBook}
+              active={!settingsOpen}
+              onBack={backToShelf}
+              onCoverSaved={handleCoverSaved}
+              onProgress={handleProgress}
+              onMetadataApplied={refreshBooks}
+              onBookUpdated={handleBookUpdated}
+              theme={theme}
+            />
+          )}
+        </main>
+      </div>
+
+      {settingsOpen && (
+        <SettingsPage
+          theme={theme}
+          onThemeChange={applyTheme}
+          onCycleTheme={cycleTheme}
+          onClose={() => setSettingsOpen(false)}
+          onLibraryChanged={refreshBooks}
+        />
+      )}
+
+      <AssociationSetupDialog />
     </div>
   );
 }

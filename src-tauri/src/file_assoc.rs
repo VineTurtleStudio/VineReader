@@ -1,7 +1,8 @@
-//! 自动接管文件打开类型（Windows 当前用户注册表）。
+//! 文件打开方式管理（Windows 当前用户注册表）。
 //!
-//! 参考 WinRAR 的关联管理：每个扩展名独立开关，写入 HKCU\Software\Classes 下独立 ProgID
-//! 与当前用户能力注册，不请求管理员权限；取消时只清理由 VineReader 写入的关联，并尽量恢复原默认值。
+//! VineReader 默认不关联、也不接管任何文件类型：只有用户在首次启动引导或设置页里明确勾选并应用后，
+//! 才写入 HKCU\Software\Classes 下的独立 ProgID 与当前用户能力注册，不请求管理员权限。取消时只清理由
+//! VineReader 写入的关联并尽量恢复原默认值；同时会清理旧版安装器自动登记的友好 ProgID。
 //! Windows 10/11 的 UserChoice 由系统保护，若用户已在系统里指定其他默认应用，会如实展示但无法绕过。
 
 use serde::Serialize;
@@ -46,6 +47,17 @@ pub const ASSOC_SPECS: &[AssocSpec] = &[
     AssocSpec { ext: "rtf", label: "RTF 文档", description: "富文本格式，提取段落与基础样式", category: "document", generic: false },
     AssocSpec { ext: "docx", label: "DOCX 文档", description: "Word 文档，读取正文、标题、列表与表格", category: "document", generic: false },
     AssocSpec { ext: "odt", label: "ODT 文档", description: "OpenDocument 文本文档", category: "document", generic: false },
+];
+
+/// 旧版安装器通过 tauri.conf.json 的 fileAssociations 静默写入的友好 ProgID 名称。
+/// 新版安装器不再声明任何关联，这些遗留类键仅在指向 VineReader 且不再被引用时清理。
+const LEGACY_FRIENDLY_PROGIDS: &[&str] = &[
+    "EPUB 电子书",
+    "Kindle / MOBI 电子书",
+    "FB2 电子书",
+    "PDF 文档",
+    "纯文本",
+    "漫画 / 图集压缩包",
 ];
 
 #[derive(Debug, Clone, Serialize)]
@@ -385,6 +397,9 @@ mod win {
         if let Ok(ext_key) = hkcu.open_subkey_with_flags(&ext_path, KEY_READ | KEY_WRITE) {
             if let Ok(owp) = ext_key.open_subkey_with_flags("OpenWithProgids", KEY_WRITE) {
                 let _ = owp.delete_value(&pid);
+                for legacy in LEGACY_FRIENDLY_PROGIDS {
+                    let _ = owp.delete_value(*legacy);
+                }
             }
             let current = ext_key.get_value::<String, _>("").ok();
             let is_ours = current
@@ -415,6 +430,9 @@ mod win {
             }
             let _ = ext_key.set_value("", &pid);
             if let Ok((owp, _)) = ext_key.create_subkey("OpenWithProgids") {
+                for legacy in LEGACY_FRIENDLY_PROGIDS {
+                    let _ = owp.delete_value(*legacy);
+                }
                 // OpenWithProgids 的值按惯例是 REG_NONE 空值，通知资源管理器“可出现在打开方式”。
                 let _ = owp.set_raw_value(
                     &pid,
@@ -440,6 +458,64 @@ mod win {
         let _ = file_assoc.set_value(format!(".{}", ext), &pid);
     }
 
+    fn progid_referenced_by_active(hkcu: &RegKey, pid: &str) -> bool {
+        // 仍被任一已知扩展名的当前默认值或 UserChoice 引用时不能删除类键，否则会破坏用户现有打开方式。
+        let _ = hkcu;
+        for spec in ASSOC_SPECS {
+            if default_prog_id(spec.ext)
+                .as_deref()
+                .map(|v| v.eq_ignore_ascii_case(pid))
+                .unwrap_or(false)
+            {
+                return true;
+            }
+            if user_choice_prog_id(spec.ext)
+                .as_deref()
+                .map(|v| v.eq_ignore_ascii_case(pid))
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn cleanup_all(hkcu: &RegKey, classes: &RegKey) -> Result<(), String> {
+        {
+            let (backup, _) = hkcu
+                .create_subkey("Software\\VineReader\\DefaultsBackup")
+                .map_err(|e| format!("无法写入注册表：{e}"))?;
+            let (caps, _) = hkcu
+                .create_subkey("Software\\VineReader\\Capabilities")
+                .map_err(|e| format!("无法写入注册表：{e}"))?;
+            let (file_assoc, _) = caps
+                .create_subkey("FileAssociations")
+                .map_err(|e| format!("无法写入注册表：{e}"))?;
+            for spec in ASSOC_SPECS {
+                remove_association(hkcu, classes, &backup, &file_assoc, spec.ext);
+            }
+            // 临时键句柄在块结束时释放，之后才能删除 Software\VineReader 根键。
+        }
+
+        if let Ok(registered) =
+            hkcu.open_subkey_with_flags("Software\\RegisteredApplications", KEY_SET_VALUE)
+        {
+            let _ = registered.delete_value("VineReader");
+        }
+
+        for pid in LEGACY_FRIENDLY_PROGIDS {
+            if progid_referenced_by_active(hkcu, pid) {
+                continue;
+            }
+            if points_to_vine(pid) {
+                let _ = classes.delete_subkey_all(*pid);
+            }
+        }
+
+        let _ = hkcu.delete_subkey_all("Software\\VineReader");
+        Ok(())
+    }
+
     pub fn apply(selected: &[String]) -> Result<(), String> {
         let selected_lower: Vec<String> = selected
             .iter()
@@ -451,6 +527,11 @@ mod win {
         let classes = hkcu
             .open_subkey_with_flags("Software\\Classes", KEY_READ | KEY_WRITE)
             .map_err(|e| format!("无法访问当前用户文件类型注册表：{e}"))?;
+
+        if selected_lower.is_empty() {
+            return cleanup_all(&hkcu, &classes);
+        }
+
         let (backup, _) = hkcu
             .create_subkey("Software\\VineReader\\DefaultsBackup")
             .map_err(|e| format!("无法写入注册表：{e}"))?;
@@ -473,6 +554,11 @@ mod win {
                 add_association(&hkcu, &backup, &file_assoc, spec);
             } else {
                 remove_association(&hkcu, &classes, &backup, &file_assoc, spec.ext);
+            }
+        }
+        for pid in LEGACY_FRIENDLY_PROGIDS {
+            if !progid_referenced_by_active(&hkcu, pid) && points_to_vine(pid) {
+                let _ = classes.delete_subkey_all(*pid);
             }
         }
         Ok(())

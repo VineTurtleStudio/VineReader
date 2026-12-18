@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
+import { SettingsIcon, THEME_LABEL, ThemeIcon } from "../components/SideBar";
 import {
   COMIC_DIRECTION_LABEL,
   COMIC_LAYOUT_LABEL,
@@ -51,17 +52,21 @@ interface SettingsPageProps {
   onThemeChange: (mode: ThemeMode) => void;
   /** 书库条目被移除后回调，便于回书架刷新。 */
   onLibraryChanged?: () => void;
+  /** 关闭设置覆盖层，回到打开设置前的视图。 */
+  onClose: () => void;
+  /** 切换主题循环（与主侧栏底部主题按钮保持一致）。 */
+  onCycleTheme?: () => void;
 }
 
 type SettingsSection = "general" | "typography" | "display" | "associations" | "sources" | "diagnostics";
 
-const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; hint: string }> = [
-  { id: "general", label: "常规", hint: "主题与联网" },
-  { id: "typography", label: "阅读排版", hint: "字号、行距、字体" },
-  { id: "display", label: "阅读显示", hint: "翻页及各格式布局" },
-  { id: "associations", label: "文件关联", hint: "自动接管打开格式" },
-  { id: "sources", label: "导入来源", hint: "已导入的文件夹" },
-  { id: "diagnostics", label: "诊断记录", hint: "打开失败与导出" },
+const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string; hint: string; desc: string }> = [
+  { id: "general", label: "常规", hint: "主题与联网", desc: "界面主题与联网查询开关" },
+  { id: "typography", label: "阅读排版", hint: "字号、行距、字体", desc: "正文字号、行距与字体" },
+  { id: "display", label: "阅读显示", hint: "各格式布局", desc: "文字书、PDF、漫画与文档的显示方式" },
+  { id: "associations", label: "文件关联", hint: "默认打开方式", desc: "手动选择要用 VineReader 打开的文件类型" },
+  { id: "sources", label: "导入来源", hint: "已导入的文件夹", desc: "管理已导入的文件夹与文件来源" },
+  { id: "diagnostics", label: "诊断记录", hint: "打开失败与导出", desc: "最近打开失败记录与诊断信息导出" },
 ];
 
 const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
@@ -73,8 +78,15 @@ const THEME_OPTIONS: { value: ThemeMode; label: string }[] = [
 ];
 
 /** 统一设置页：左侧分类小页面，每个功能组只展示自己的选项，偏好写入本地存储。 */
-export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: SettingsPageProps) {
+export function SettingsPage({
+  theme,
+  onThemeChange,
+  onLibraryChanged,
+  onClose,
+  onCycleTheme,
+}: SettingsPageProps) {
   const [section, setSection] = useState<SettingsSection>("general");
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [fontSize, setFontSize] = useState(getReadFontSize);
   const [lineHeight, setLineHeight] = useState(getReadLineHeight);
   const [readFont, setReadFontState] = useState<ReadFont>(getReadFont);
@@ -132,6 +144,10 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
       setExporting(false);
     }
   };
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, [section]);
 
   useEffect(() => {
     void refreshSources();
@@ -214,32 +230,87 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
   const currentMeta = SETTINGS_SECTIONS.find((item) => item.id === section);
 
   return (
-    <div className="settings-page">
-      <header className="page-head settings-head">
-        <div>
-          <h1 className="page-title">设置</h1>
-          <p className="page-sub">外观、阅读和本地数据</p>
+    <div className="settings-overlay" role="dialog" aria-modal="true" aria-label="设置">
+      <aside className="sidebar settings-sidebar" aria-label="设置导航">
+        <div className="sidebar-brand settings-brand">
+          <button
+            type="button"
+            className="settings-sidebar-back"
+            onClick={onClose}
+            title="返回应用 (Esc)"
+            aria-label="关闭设置并返回"
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" aria-hidden="true">
+              <path
+                d="M12.2 4.5 6.7 10l5.5 5.5"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </button>
+          <span className="brand-name">设置</span>
         </div>
-      </header>
 
-      <div className="settings-layout">
-        <nav className="settings-nav" aria-label="设置分类">
+        <nav className="sidebar-nav settings-nav" aria-label="设置分类">
           {SETTINGS_SECTIONS.map((item) => (
             <button
               key={item.id}
               type="button"
-              className={`settings-nav-item${section === item.id ? " active" : ""}`}
+              className={`sidebar-item settings-nav-item${section === item.id ? " active" : ""}`}
               aria-current={section === item.id ? "page" : undefined}
               onClick={() => setSection(item.id)}
             >
-              <span className="settings-nav-label">{item.label}</span>
-              <span className="settings-nav-hint">{item.hint}</span>
+              <span className="settings-nav-text">
+                <span className="sidebar-item-label">{item.label}</span>
+                <span className="settings-nav-hint">{item.hint}</span>
+              </span>
             </button>
           ))}
         </nav>
 
-        <div className="settings-content">
-          <h2 className="settings-section-title">{currentMeta?.label}</h2>
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="sidebar-item sidebar-settings active"
+            aria-pressed="true"
+            title="再次点击关闭设置"
+            onClick={onClose}
+          >
+            <span className="sidebar-item-icon"><SettingsIcon /></span>
+            <span className="sidebar-item-label">设置</span>
+          </button>
+          {onCycleTheme && (
+            <button
+              type="button"
+              className="sidebar-theme"
+              onClick={onCycleTheme}
+              title={`切换主题（当前：${THEME_LABEL[theme]}）`}
+            >
+              <ThemeIcon mode={theme} />
+              <span className="sidebar-item-label">{THEME_LABEL[theme]}</span>
+            </button>
+          )}
+          <span className="sidebar-status">
+            <span className="sidebar-status-dot" aria-hidden="true" />
+            <span>v0.1.0</span>
+          </span>
+        </div>
+      </aside>
+
+      <main className="settings-main">
+        <header className="settings-main-head">
+          <div>
+            <h1 className="page-title">{currentMeta?.label}</h1>
+            <p className="page-sub">{currentMeta?.desc}</p>
+          </div>
+          <button type="button" className="nav-btn settings-done" onClick={onClose}>
+            完成
+          </button>
+        </header>
+
+        <div className="settings-content" ref={scrollRef}>
 
           {section === "general" && (
             <>
@@ -504,7 +575,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
             </section>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

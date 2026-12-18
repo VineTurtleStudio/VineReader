@@ -1722,124 +1722,147 @@ a {
   break-inside: avoid-column;
 }
 
-/* ---- 统一设置页 ---- */
-.settings-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  flex: 1;
-  min-height: 0;
-  max-width: 1040px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 26px 22px;
-  overflow: hidden;
+/* ---- 设置覆盖层：独立侧栏占据原左侧栏位置 ---- */
+.app-shell {
+  position: relative;
 }
 
-.settings-head {
+.settings-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  background: var(--bg);
+  animation: settings-overlay-in 0.16s ease-out;
+}
+
+@keyframes settings-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.settings-sidebar {
+  /* 继承 .sidebar 的 232px 宽度与左侧栏样式，视觉上直接覆盖原左侧栏。 */
+  gap: 14px;
+}
+
+.settings-brand {
+  min-height: 34px;
+  padding: 0 4px 0 2px;
+  gap: 6px;
+}
+
+.settings-sidebar-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
   flex-shrink: 0;
 }
 
-.settings-layout {
-  display: flex;
-  gap: 22px;
-  flex: 1;
-  min-height: 0;
+.settings-sidebar-back:hover {
+  background: var(--surface-2);
+  color: var(--text);
 }
 
 .settings-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  width: 180px;
-  flex-shrink: 0;
-  padding-right: 14px;
-  border-right: 1px solid var(--line);
-  overflow-y: auto;
+  gap: 4px;
 }
 
-.settings-nav-item {
-  display: flex;
-  flex-direction: column;
+.settings-nav .settings-nav-item {
   align-items: flex-start;
-  gap: 2px;
-  width: 100%;
+  gap: 0;
   padding: 9px 12px;
-  border: none;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
+  color: var(--text-muted);
 }
 
-.settings-nav-item:hover {
-  background: var(--surface-2);
+.settings-nav .settings-nav-item.active {
+  color: var(--accent-strong);
 }
 
-.settings-nav-item.active {
-  background: var(--surface-2);
-  box-shadow: inset 3px 0 0 var(--accent);
+.settings-nav-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
-.settings-nav-label {
+.settings-nav .sidebar-item-label {
   font-size: 13px;
   font-weight: 600;
 }
 
 .settings-nav-hint {
   font-size: 11px;
+  line-height: 1.35;
   color: var(--text-muted);
+  opacity: 0.85;
+}
+
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 30px 40px 22px;
+  overflow: hidden;
+}
+
+.settings-main-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.settings-main-head .page-title {
+  margin: 0;
+}
+
+.settings-done {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .settings-content {
   flex: 1;
-  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 14px;
   overflow-y: auto;
-  padding-right: 4px;
-}
-
-.settings-section-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  padding-right: 6px;
+  padding-bottom: 8px;
 }
 
 .assoc-section {
   padding: 18px;
 }
 
-@media (max-width: 760px) {
-  .settings-layout {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .settings-nav {
-    width: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
-    padding: 0 0 10px;
-    border-right: none;
-    border-bottom: 1px solid var(--line);
-    overflow: visible;
-  }
-
-  .settings-nav-item {
-    width: auto;
-    padding: 7px 10px;
-  }
-
-  .settings-nav-hint {
-    display: none;
-  }
-
-  .settings-content {
-    overflow-y: visible;
+@media (max-width: 720px) {
+  .settings-main {
+    padding: 24px 22px 18px;
   }
 }
 
@@ -2114,6 +2137,152 @@ a {
   .assoc-status {
     max-width: 100%;
     padding-left: 24px;
+  }
+}
+
+/* ---- 首次启动的文件关联选择弹窗 ---- */
+.assoc-setup-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(18, 16, 12, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+.assoc-setup-dialog {
+  width: min(640px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+}
+
+.assoc-setup-head h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.assoc-setup-head p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--text-muted);
+}
+
+.assoc-setup-warning {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: #8a4b12;
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+[data-theme="dark"] .assoc-setup-warning {
+  color: #d8a26a;
+}
+
+.assoc-setup-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assoc-setup-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.assoc-setup-groups {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.assoc-setup-group h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.assoc-setup-note {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.assoc-setup-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+}
+
+.assoc-setup-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 5px 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assoc-setup-item:hover {
+  background: var(--surface-2);
+}
+
+.assoc-setup-item input {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.assoc-setup-item .assoc-ext {
+  min-width: 58px;
+}
+
+.assoc-setup-label {
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assoc-setup-footer {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 560px) {
+  .assoc-setup-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .assoc-setup-footer {
+    justify-content: stretch;
   }
 }
 

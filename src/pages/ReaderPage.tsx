@@ -45,6 +45,8 @@ interface ReaderPageProps {
   onBookUpdated?: (book: BookMeta) => void;
   /** 当前主题模式，透传给文字书阶段做正文配色。 */
   theme: ThemeMode;
+  /** 页面是否处于前台；设置覆盖层打开时为 false，避免隐藏的阅读器继续响应方向键。 */
+  active?: boolean;
 }
 
 export function ReaderPage({
@@ -55,6 +57,7 @@ export function ReaderPage({
   onMetadataApplied,
   onBookUpdated,
   theme,
+  active = true,
 }: ReaderPageProps) {
   const [panel, setPanel] = useState<Panel>("none");
   const [fraction, setFraction] = useState(0);
@@ -69,6 +72,8 @@ export function ReaderPage({
   const [stageAutoRtl, setStageAutoRtl] = useState(false);
   const chromeHiddenRef = useRef(chromeHidden);
   chromeHiddenRef.current = chromeHidden;
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const foliateViewRef = useRef<FoliateViewHandle | null>(null);
   const navRef = useRef<StageNav | null>(null);
 
@@ -97,6 +102,7 @@ export function ReaderPage({
   // 焦点在输入控件或按钮上时不拦截，避免打断输入与按钮激活。
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!activeRef.current) return;
       const target = e.target;
       if (
         target instanceof HTMLInputElement ||

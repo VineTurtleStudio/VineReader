@@ -7,6 +7,8 @@ interface SideBarProps {
   /** 当前是否已打开书籍；无书时阅读器入口置灰。 */
   hasBook: boolean;
   onNavigate: (view: View) => void;
+  /** 打开设置覆盖层；在设置页再次点击设置按钮即可关闭。 */
+  onOpenSettings: () => void;
   /** 当前主题模式。 */
   theme: ThemeMode;
   /** 循环切换主题。 */
@@ -46,7 +48,7 @@ function BookIcon() {
   );
 }
 
-function SettingsIcon() {
+export function SettingsIcon() {
   return (
     <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
       <circle cx="10" cy="10" r="3" stroke="currentColor" strokeWidth="1.6" />
@@ -60,7 +62,8 @@ function SettingsIcon() {
   );
 }
 
-function ThemeIcon({ mode }: { mode: ThemeMode }) {  if (mode === "light") {
+export function ThemeIcon({ mode }: { mode: ThemeMode }) {
+  if (mode === "light") {
     return (
       <svg viewBox="0 0 20 20" width="18" height="18" fill="none" aria-hidden="true">
         <circle cx="10" cy="10" r="3.2" stroke="currentColor" strokeWidth="1.6" />
@@ -122,9 +125,11 @@ const THEME_LABEL: Record<ThemeMode, string> = {
   contrast: "高对比",
 };
 
+export { THEME_LABEL };
+
 /** 左侧功能栏：品牌区 + 垂直导航 + 底部状态，布局参考桌面客户端常见竖栏。
  *  书架 / 阅读器在顶部主导航，设置固定在左下角底部区。 */
-export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: SideBarProps) {
+export function SideBar({ view, hasBook, onNavigate, onOpenSettings, theme, onToggleTheme }: SideBarProps) {
   const items: Array<{
     key: View;
     label: string;
@@ -134,8 +139,6 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
     { key: "shelf", label: "书架", icon: <ShelfIcon /> },
     { key: "reader", label: "阅读器", icon: <BookIcon />, disabled: !hasBook },
   ];
-  const settingsActive = view === "settings";
-
   return (
     <aside className="sidebar" aria-label="功能导航">
       <div className="sidebar-brand">
@@ -167,9 +170,11 @@ export function SideBar({ view, hasBook, onNavigate, theme, onToggleTheme }: Sid
       <div className="sidebar-footer">
         <button
           type="button"
-          className={`sidebar-item sidebar-settings${settingsActive ? " active" : ""}`}
-          aria-pressed={settingsActive}
-          onClick={() => onNavigate("settings")}
+          className="sidebar-item sidebar-settings"
+          aria-pressed={false}
+          aria-haspopup="dialog"
+          title="设置"
+          onClick={onOpenSettings}
         >
           <span className="sidebar-item-icon"><SettingsIcon /></span>
           <span className="sidebar-item-label">设置</span>

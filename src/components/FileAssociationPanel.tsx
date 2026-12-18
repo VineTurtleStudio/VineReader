@@ -33,7 +33,7 @@ function statusClass(item: AssociationItem): string {
   return "assoc-status";
 }
 
-/** WinRAR 风格的文件关联管理：勾选要接管的扩展名，点“应用”写入当前用户注册表。 */
+/** WinRAR 风格的文件关联管理：默认不关联任何格式，用户勾选并点“应用”后才写入当前用户注册表。 */
 export function FileAssociationPanel() {
   const [state, setState] = useState<AssociationState | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -103,6 +103,12 @@ export function FileAssociationPanel() {
     });
   };
 
+  const selectRecommended = () => {
+    if (!state) return;
+    setNotice(null);
+    setSelected(new Set(state.items.filter((item) => !item.generic).map((item) => item.ext)));
+  };
+
   const apply = async () => {
     if (!state) return;
     setSaving(true);
@@ -157,11 +163,14 @@ export function FileAssociationPanel() {
   return (
     <div className="assoc-panel">
       <p className="settings-hint">
-        勾选希望用 VineReader 打开的格式，点击“应用”后写入当前用户注册表，
-        不需要管理员权限，也不会改动其他程序的关联。取消勾选只会移除 VineReader 自己的登记。
+        VineReader 默认不关联任何文件类型。只有在这里勾选并点击“应用”后，才会把对应格式登记到当前用户注册表，
+        不需要管理员权限。取消勾选并应用只会移除 VineReader 自己的登记，不会改其他程序的关联。
       </p>
 
       <div className="assoc-toolbar">
+        <button type="button" className="nav-btn" onClick={selectRecommended} disabled={saving}>
+          常用格式
+        </button>
         <button type="button" className="nav-btn" onClick={() => setAll("all", true)} disabled={saving}>
           全选
         </button>
