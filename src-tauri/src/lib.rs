@@ -414,6 +414,59 @@ fn mark_book_read_state(
     state.set_read_state(&book_id, read)
 }
 
+/// 设置单本书的翻页方向（auto / ltr / rtl）；只更新本地书库，返回最新条目。
+#[tauri::command]
+fn set_book_reading_direction(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    direction: String,
+) -> Result<Option<BookEntry>, String> {
+    state.set_reading_direction(&book_id, &direction)
+}
+
+/// 读取文件自带的方向提示：文件夹 / 压缩包内的 ComicInfo.xml（Manga / PageFlow）。
+/// EPUB / MOBI / FB2 由前端内核从书脊元数据判断，这里返回 auto。
+#[tauri::command]
+fn read_reading_direction_hint(
+    state: tauri::State<'_, DbState>,
+    book_id: String,
+    password: Option<String>,
+) -> Result<String, String> {
+    let Some(book) = state.get_book(&book_id)? else {
+        return Ok("auto".to_string());
+    };
+    let path = Path::new(&book.file_path);
+    let format = book.format.to_lowercase();
+    let hint = if format == "folder" {
+        read_folder_comic_direction(path)
+    } else if matches!(format.as_str(), "cbz" | "cb7" | "cbt" | "cbr") {
+        archive::read_comic_info_with_password(path, password.as_deref())
+            .ok()
+            .flatten()
+            .and_then(|meta| meta.direction().map(str::to_string))
+    } else {
+        None
+    };
+    Ok(hint.unwrap_or_else(|| "auto".to_string()))
+}
+
+/// 在散图文件夹顶层查找 ComicInfo.xml 并解析方向标记。
+fn read_folder_comic_direction(dir: &Path) -> Option<String> {
+    let entries = std::fs::read_dir(dir).ok()?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().eq_ignore_ascii_case("comicinfo.xml") && entry.path().is_file() {
+            let bytes = std::fs::read(entry.path()).ok()?;
+            let text = String::from_utf8_lossy(&bytes);
+            let text = text.trim_start_matches('\u{feff}');
+            return archive::parse_comic_info(text)
+                .direction()
+                .map(str::to_string);
+        }
+    }
+    None
+}
+
 /// 列出某本书的本地批注（书签 / 高亮 / 笔记）。
 #[tauri::command]
 fn list_annotations(
@@ -1012,6 +1065,8 @@ pub fn run() {
             update_progress,
             touch_book_read,
             mark_book_read_state,
+            set_book_reading_direction,
+            read_reading_direction_hint,
             list_annotations,
             upsert_annotation,
             delete_annotation,

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import type { BookMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
+import { readReadingDirectionHint } from "../lib/books";
+import { resolveRtl } from "../lib/readingDirection";
 import { reportOpenFailure } from "../lib/diagnostics";
 import { StageError } from "../components/StageError";
 import { downsampleBlob } from "../lib/imageDownsample";
@@ -28,13 +30,15 @@ interface ArchiveStageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 注册翻页命令，供键盘左右翻页。 */
   onNavReady?: (nav: StageNav | null) => void;
+  /** 上报按文件内容自动判断出的方向（true 为从右往左）。 */
+  onDirectionResolved?: (autoRtl: boolean) => void;
 }
 
 const NEEDS_PASSWORD = "NEEDS_PASSWORD";
 const WRONG_PASSWORD = "WRONG_PASSWORD";
 const UNSUPPORTED = "UNSUPPORTED_CONTAINER";
 
-const UNSUPPORTED_MESSAGE = "暂不支持 RAR 格式";
+const UNSUPPORTED_MESSAGE = "当前环境缺少可用的解压组件";
 
 function mimeByPath(path: string): string {
   const ext = path.split(".").pop()?.toLowerCase();
@@ -58,7 +62,13 @@ function extOf(path: string): string {
   return path.split(".").pop()?.toLowerCase() || "jpg";
 }
 
-export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: ArchiveStageProps) {
+export function ArchiveStage({
+  book,
+  onCoverSaved,
+  onProgress,
+  onNavReady,
+  onDirectionResolved,
+}: ArchiveStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +79,14 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   const [passwordInput, setPasswordInput] = useState("");
   const [layout, setLayout] = useState<ComicLayout>(getComicLayout);
   const [direction, setDirection] = useState<ComicDirection>(getComicDirection);
-  const rtl = direction === "rtl";
+  /** 来自 ComicInfo.xml 的方向提示；auto 表示文件未声明。 */
+  const [metaDirection, setMetaDirection] = useState<"auto" | "ltr" | "rtl">("auto");
+  const autoRtl = metaDirection !== "auto" ? metaDirection === "rtl" : direction === "rtl";
+  const rtl = resolveRtl(book.readingDirection, autoRtl);
+  const rtlRef = useRef(rtl);
+  rtlRef.current = rtl;
+  /** 轮播节流时间戳，避免一次轻扫连续翻多页。 */
+  const wheelLockRef = useRef(0);
   /** 缓存命中后触发重渲染的内部计数。 */
   const [, setTick] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -120,8 +137,11 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
         if (cancelled) return;
         const msg = e instanceof Error ? e.message : String(e);
         if (msg === NEEDS_PASSWORD) {
+          setImages([]);
           setNeedsPassword(true);
         } else if (msg === WRONG_PASSWORD) {
+          setImages([]);
+          setNeedsPassword(true);
           setPasswordError(true);
         } else if (msg === UNSUPPORTED) {
           setError(UNSUPPORTED_MESSAGE);
@@ -149,6 +169,27 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
   const step = layout === "double" ? 2 : 1;
   // 双页模式下，日漫从右往左看：当前页排在右侧、下一页排在左侧。
   const displayed = layout === "double" && rtl ? [...visible].reverse() : visible;
+
+  // 读取压缩包内 ComicInfo.xml 的方向标记；加密包解锁后用口令重试。
+  useEffect(() => {
+    let cancelled = false;
+    setMetaDirection("auto");
+    readReadingDirectionHint(book.id, password)
+      .then((hint) => {
+        if (!cancelled) setMetaDirection(hint === "rtl" || hint === "ltr" ? hint : "auto");
+      })
+      .catch(() => {
+        // 元数据不可读时回退全局默认方向，不阻断阅读。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id, password]);
+
+  // 把自动判断结果同步给阅读器顶栏；手动覆盖由顶栏按本书保存。
+  useEffect(() => {
+    onDirectionResolved?.(autoRtl);
+  }, [autoRtl, onDirectionResolved]);
 
   // 设置页修改漫画 / 图集显示方式或翻页方向后即时切换。
   useEffect(() => {
@@ -201,8 +242,11 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
     })().catch((e) => {
       if (cancelled) return;
       const msg = e instanceof Error ? e.message : String(e);
-      if (msg === WRONG_PASSWORD) setPasswordError(true);
-      else if (msg === UNSUPPORTED) setError(UNSUPPORTED_MESSAGE);
+      if (msg === WRONG_PASSWORD) {
+        setImages([]);
+        setNeedsPassword(true);
+        setPasswordError(true);
+      } else if (msg === UNSUPPORTED) setError(UNSUPPORTED_MESSAGE);
       else {
         setError(msg);
         reportFailure("压缩包条目", msg);
@@ -419,8 +463,20 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
       return;
     }
     if (layout === "scroll") return;
-    const wantsNext = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+    const wantsNext = rtlRef.current ? ratio < 1 / 3 : ratio > 2 / 3;
     if (wantsNext) next();
+    else prev();
+  };
+
+  // 翻页模式滚轮 / 触控板轻扫翻页；纵向滚动模式保留原生滚动。
+  const onCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (layout === "scroll") return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(delta) < 4) return;
+    const now = performance.now();
+    if (now - wheelLockRef.current < 220) return;
+    wheelLockRef.current = now;
+    if (delta > 0) next();
     else prev();
   };
 
@@ -493,6 +549,7 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
           ) : (
             <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}
               onClick={onCanvasClick}
+              onWheel={onCanvasWheel}
             >
               {displayed.map((i) => {
                 const name = images[i];
@@ -515,8 +572,13 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
             </div>
           )}
           <div className="stage-nav">
-            <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
-              ← 上一页
+            <button
+              type="button"
+              className="nav-btn"
+              onClick={prev}
+              disabled={layout !== "scroll" && index === 0}
+            >
+              {rtl ? "上一页 →" : "← 上一页"}
             </button>
             <span className="stage-meta">
               {book.title} · {index + 1} / {images.length}
@@ -556,9 +618,9 @@ export function ArchiveStage({ book, onCoverSaved, onProgress, onNavReady }: Arc
               type="button"
               className="nav-btn"
               onClick={next}
-              disabled={index >= images.length - 1}
+              disabled={layout !== "scroll" && index + step >= images.length}
             >
-              下一页 →
+              {rtl ? "← 下一页" : "下一页 →"}
             </button>
           </div>
         </>

@@ -3,6 +3,7 @@ import type { BookMeta, EmbeddedMeta } from "../types/book";
 import { call } from "../lib/tauri";
 import { bytesToUint8, extFromBlob } from "../lib/reader";
 import { reportOpenFailure } from "../lib/diagnostics";
+import { isRtlLanguage, resolveRtl } from "../lib/readingDirection";
 import { StageError } from "../components/StageError";
 import {
   PDF_LAYOUT_LABEL,
@@ -26,6 +27,8 @@ interface PdfStageProps {
   onNavReady?: (nav: StageNav | null) => void;
   /** 从 PDF 文档信息提取到内嵌元数据并写回书库后回调。 */
   onBookUpdated?: (book: BookMeta) => void;
+  /** 上报按 PDF 语言元数据判断出的方向（true 为从右往左）。 */
+  onDirectionResolved?: (autoRtl: boolean) => void;
 }
 
 /** 把 PDF 日期字符串（D:YYYYMMDDHHmmSS…）转成 YYYY-MM-DD；无法解析时原样返回。 */
@@ -50,11 +53,24 @@ const PDF_GAP = 16;
 
 /** 判断 PDF.js 错误是否由口令缺失 / 错误引起。 */
 function isPasswordError(e: unknown): boolean {
+  const name = e && typeof e === "object" ? (e as { name?: string }).name : "";
   const msg = (e instanceof Error ? e.message : String(e)).toLowerCase();
-  return msg.includes("password") || msg.includes("encrypted") || msg.includes("wrong");
+  return (
+    name === "PasswordException" ||
+    msg.includes("password") ||
+    msg.includes("encrypted") ||
+    msg.includes("wrong")
+  );
 }
 
-export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpdated }: PdfStageProps) {
+export function PdfStage({
+  book,
+  onCoverSaved,
+  onProgress,
+  onNavReady,
+  onBookUpdated,
+  onDirectionResolved,
+}: PdfStageProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const canvas0Ref = useRef<HTMLCanvasElement>(null);
   const canvas1Ref = useRef<HTMLCanvasElement>(null);
@@ -79,6 +95,12 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
   const [password, setPassword] = useState("");
   const [needsPassword, setNeedsPassword] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
+  const [passwordError, setPasswordError] = useState(false);
+  const [autoRtl, setAutoRtl] = useState(false);
+  const rtl = resolveRtl(book.readingDirection, autoRtl);
+  const rtlRef = useRef(rtl);
+  rtlRef.current = rtl;
+  const wheelLockRef = useRef(0);
   const [zoom, setZoom] = useState(1);
   const [layout, setLayout] = useState<PdfLayout>(getPdfLayout);
   /** 文档就绪计数：重新加载后自增，驱动下方渲染 effect。 */
@@ -95,6 +117,8 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     let cancelled = false;
     setError(null);
     setLoading(true);
+    setPasswordError(false);
+    setAutoRtl(false);
     docRef.current = null;
     coverSavedRef.current = false;
     let pdfjsLib: PdfJs | null = null;
@@ -138,6 +162,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
       setIndex(startIndex);
       setNumPages(doc.numPages);
       setNeedsPassword(false);
+      setPasswordError(false);
       setLoading(false);
       setDocTick((t) => t + 1);
 
@@ -162,6 +187,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
           if (publishedRaw) out.published = pdfDate(publishedRaw);
           const language = getXmp("dc:language") || pdfText(info.Language);
           if (language) out.language = language;
+          if (isRtlLanguage(language)) setAutoRtl(true);
           const description = (getXmp("dc:description") || pdfText(info.Subject)).slice(0, 2000);
           if (description) out.description = description;
           const subjects = pdfText(info.Keywords)
@@ -195,6 +221,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
       const msg = e instanceof Error ? e.message : String(e);
       if (isPasswordError(e)) {
         setNeedsPassword(true);
+        setPasswordError(Boolean(password));
         setError(null);
       } else {
         setError(msg);
@@ -230,6 +257,10 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     window.addEventListener("vinereader:preference-changed", onPreferenceChanged);
     return () => window.removeEventListener("vinereader:preference-changed", onPreferenceChanged);
   }, []);
+
+  useEffect(() => {
+    onDirectionResolved?.(autoRtl);
+  }, [autoRtl, onDirectionResolved]);
 
   const ready = !loading && !needsPassword && !error;
 
@@ -270,7 +301,9 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     void (async () => {
       const slots =
         layout === "spread"
-          ? [index, index + 1].filter((i) => i >= 0 && i < numPages)
+          ? (rtl ? [index + 1, index] : [index, index + 1]).filter(
+              (i) => i >= 0 && i < numPages,
+            )
           : [index];
       const availW = Math.max(80, size.w - PDF_PAD - (slots.length > 1 ? PDF_GAP : 0));
       const availH = Math.max(80, size.h - PDF_PAD);
@@ -328,7 +361,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     return () => {
       cancelled = true;
     };
-  }, [docTick, numPages, index, layout, zoom, size.w, size.h, book.id]);
+  }, [docTick, numPages, index, layout, zoom, size.w, size.h, book.id, rtl]);
 
   // 翻页或切换显示方式后回到页面顶部（适应宽度 / 放大后页面可滚动查看细节）。
   useEffect(() => {
@@ -389,6 +422,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     onNavRef.current?.({
       prev: () => setIndex((i) => Math.max(0, i - step)),
       next: () => setIndex((i) => Math.min(numPages - 1, i + step)),
+      isRtl: () => rtlRef.current,
       goToFraction: (frac) => {
         if (numPages > 1) {
           const raw = Math.round(frac * (numPages - 1));
@@ -398,7 +432,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
       },
     });
     return () => onNavRef.current?.(null);
-  }, [numPages, step]);
+  }, [numPages, step, rtl]);
 
   const submitPassword = (e: React.FormEvent) => {
     e.preventDefault();
@@ -411,16 +445,38 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
     setPdfLayout(nextLayout);
   };
 
-  // 点击画布左右两侧翻页；有文字选区（拖选）时忽略。
+  // 点击画布中间切换工具栏，左右两侧按阅读方向翻页；有文字选区（拖选）时忽略。
   const onCanvasClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if ((e.target as Element | null)?.closest?.("a, button, input, select, textarea")) return;
     if (window.getSelection()?.toString().trim()) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const ratio = (e.clientX - rect.left) / rect.width;
-    if (ratio < 1 / 3) prev();
-    else if (ratio > 2 / 3) next();
-    else dispatchChromeToggle();
+    if (ratio >= 1 / 3 && ratio <= 2 / 3) {
+      dispatchChromeToggle();
+      return;
+    }
+    const wantsNext = rtlRef.current ? ratio < 1 / 3 : ratio > 2 / 3;
+    if (wantsNext) next();
+    else prev();
+  };
+
+  // 整页模式滚轮直接翻页；适应宽度 / 双页放大后先滚动查看细节，到边缘再翻页。
+  const onCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(delta) < 4) return;
+    if (layout !== "page") {
+      const el = scrollRef.current;
+      if (el && el.scrollHeight > el.clientHeight + 2) {
+        if (delta > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) return;
+        if (delta < 0 && el.scrollTop > 2) return;
+      }
+    }
+    const now = performance.now();
+    if (now - wheelLockRef.current < 220) return;
+    wheelLockRef.current = now;
+    if (delta > 0) next();
+    else prev();
   };
 
   return (
@@ -437,6 +493,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
       {needsPassword && !error && (
         <form className="password-box" onSubmit={submitPassword}>
           <div className="password-title">此 PDF 有密码保护，请输入密码</div>
+          {passwordError && <div className="stage-error">密码不正确，请重试</div>}
           <div className="password-row">
             <input
               type="password"
@@ -462,6 +519,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
             ref={scrollRef}
             className={`stage-canvas stage-canvas--pdf stage-canvas--pdf-${layout}`}
             onClick={onCanvasClick}
+            onWheel={onCanvasWheel}
           >
             <div className="pdf-pages">
               <canvas ref={canvas0Ref} />
@@ -471,7 +529,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
           <div className="stage-nav stage-nav--cols">
             <div className="stage-nav-main">
               <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
-                ← 上一页
+                {rtl ? "上一页 →" : "← 上一页"}
               </button>
               <span className="stage-meta">
                 {book.title} · {index + 1} / {numPages}
@@ -482,7 +540,7 @@ export function PdfStage({ book, onCoverSaved, onProgress, onNavReady, onBookUpd
                 onClick={next}
                 disabled={index + step >= numPages}
               >
-                下一页 →
+                {rtl ? "← 下一页" : "下一页 →"}
               </button>
             </div>
             <div className="stage-nav-tools">

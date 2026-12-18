@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BookMeta } from "../types/book";
+import type { BookMeta, ReadingDirection } from "../types/book";
 import type { StageNav } from "../types/view";
 import { FoliateStage } from "../stages/FoliateStage";
 import type { FoliateViewHandle } from "../lib/reader";
@@ -12,7 +12,9 @@ import { AnnotationPanel } from "../components/AnnotationPanel";
 import { MetadataPanel } from "../components/MetadataPanel";
 import { CHROME_TOGGLE_EVENT } from "../lib/readerChrome";
 import { isTauri } from "../lib/tauri";
-import type { ThemeMode } from "../lib/settings";
+import { READING_DIRECTION_LABEL, type ThemeMode } from "../lib/settings";
+import { setBookReadingDirection } from "../lib/books";
+import { nextReadingDirection, resolveRtl } from "../lib/readingDirection";
 
 type Panel = "none" | "annotations" | "metadata";
 
@@ -59,6 +61,10 @@ export function ReaderPage({
   /** 沉浸模式：隐藏侧栏、顶部工具栏与阶段底栏，只留阅读区域。 */
   const [chromeHidden, setChromeHidden] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  /** 单本书翻页方向的本地即时值；打开另一本时清空，读回该书记录。 */
+  const [directionDraft, setDirectionDraft] = useState<ReadingDirection | null>(null);
+  /** 当前阶段按文件内容自动判断出的方向（用于顶栏提示“自动”时实际生效的方向）。 */
+  const [stageAutoRtl, setStageAutoRtl] = useState(false);
   const chromeHiddenRef = useRef(chromeHidden);
   chromeHiddenRef.current = chromeHidden;
   const foliateViewRef = useRef<FoliateViewHandle | null>(null);
@@ -167,7 +173,32 @@ export function ReaderPage({
     setFraction(0);
     setScrub(null);
     setChromeHidden(false);
+    setDirectionDraft(null);
+    // stageAutoRtl 不在这里清零：阶段挂载后的上报 effect 晚于父级 effect 执行，清零会覆盖新书的方向上报。
   }, [book?.id]);
+
+  const directionSetting: ReadingDirection = directionDraft ?? book?.readingDirection ?? "auto";
+  const effectiveRtl = resolveRtl(directionSetting, stageAutoRtl);
+
+  // 单本书翻页方向：自动 → 从左往右 → 从右往左 → 自动；本地书库持久化，临时在线阅读仅本次会话生效。
+  const cycleDirection = () => {
+    if (!book) return;
+    const next = nextReadingDirection(directionSetting);
+    setDirectionDraft(next);
+    if (book.id.startsWith("online-")) return;
+    void setBookReadingDirection(book.id, next)
+      .then((updated) => {
+        if (updated) onBookUpdated?.(updated);
+      })
+      .catch(() => {
+        // 写入失败保留本次会话选择，不阻断阅读。
+      });
+  };
+
+  const directionTitle =
+    directionSetting === "auto"
+      ? `翻页方向（仅这本书，点击切换）：自动（当前${effectiveRtl ? "从右往左" : "从左往右"}）`
+      : `翻页方向（仅这本书，点击切换）：${effectiveRtl ? "从右往左" : "从左往右"}`;
 
   if (!book) {
     return (
@@ -216,6 +247,14 @@ export function ReaderPage({
         <button
           type="button"
           className="nav-btn"
+          title={directionTitle}
+          onClick={cycleDirection}
+        >
+          翻页：{READING_DIRECTION_LABEL[directionSetting]}
+        </button>
+        <button
+          type="button"
+          className="nav-btn"
           aria-pressed={chromeHidden}
           title="隐藏工具栏（也可以点击页面中间切换，Esc 退出）"
           onClick={() => setChromeHidden(true)}
@@ -255,18 +294,22 @@ export function ReaderPage({
         <div className="reader-stage">
           {book.format === "pdf" ? (
             <PdfStage
+              key={book.id}
               book={book}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
               onBookUpdated={onBookUpdated}
+              onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
             />
           ) : book.format === "folder" ? (
             <FolderStage
+              key={book.id}
               book={book}
               onProgress={handleProgress}
+              onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
@@ -276,28 +319,34 @@ export function ReaderPage({
             book.format === "cb7" ||
             book.format === "cbr" ? (
             <ArchiveStage
+              key={book.id}
               book={book}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
+              onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
             />
           ) : book.format === "txt" ? (
             <TxtStage
+              key={book.id}
               book={book}
               onProgress={handleProgress}
+              onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}
             />
           ) : (
             <FoliateStage
+              key={book.id}
               book={book}
               theme={theme}
               onCoverSaved={onCoverSaved}
               onProgress={handleProgress}
               onBookUpdated={onBookUpdated}
+              onDirectionResolved={setStageAutoRtl}
               onNavReady={(nav) => {
                 navRef.current = nav;
               }}

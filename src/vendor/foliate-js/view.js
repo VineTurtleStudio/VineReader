@@ -217,10 +217,15 @@ export class View extends HTMLElement {
             this.renderer.goTo(resolved)
         })
     }
-    async open(book) {
+    async open(book, options = {}) {
         if (typeof book === 'string'
         || typeof book.arrayBuffer === 'function'
         || book.isDirectory) book = await makeBook(book)
+        // VineReader patch: allow per-book reading direction override before the
+        // renderer builds spreads; text direction inside the document is preserved.
+        // Keep the file-declared direction for auto-detection later.
+        this.originalDir = book.dir
+        if (options?.dir === 'ltr' || options?.dir === 'rtl') book.dir = options.dir
         this.book = book
         this.language = languageInfo(book.metadata?.language)
 

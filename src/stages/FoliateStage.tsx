@@ -41,6 +41,7 @@ import {
   type ThemeMode,
 } from "../lib/settings";
 import { dispatchChromeToggle } from "../lib/readerChrome";
+import { isRtlLanguage, resolveRtl } from "../lib/readingDirection";
 
 /** foliate-js 可直接解析的格式；其余格式由对应阶段或错误提示兜底。 */
 const FOLIATE_FORMATS = new Set(["epub", "mobi", "prc", "pdb", "azw3", "azw", "fb2", "cbz"]);
@@ -59,6 +60,8 @@ interface FoliateStageProps {
   onNavReady?: (nav: StageNav | null) => void;
   /** 打开时从文件提取到新的内嵌元数据并写回书库后回调。 */
   onBookUpdated?: (book: BookMeta) => void;
+  /** 上报按书脊方向 / 语言自动判断出的方向（true 为从右往左）。 */
+  onDirectionResolved?: (autoRtl: boolean) => void;
 }
 
 /** 按阅读顺序翻页：foliate 的 prev/next 会尊重 RTL 与书脊方向。 */
@@ -172,6 +175,7 @@ export function FoliateStage({
   onViewReady,
   onNavReady,
   onBookUpdated,
+  onDirectionResolved,
 }: FoliateStageProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateViewHandle | null>(null);
@@ -187,7 +191,21 @@ export function FoliateStage({
   const [font, setFont] = useState<ReadFont>(getReadFont);
   const [layout, setLayout] = useState<TextLayout>(getTextLayout);
   const [fixedLayout, setFixedLayout] = useState(false);
-  const [rtl, setRtl] = useState(false);
+  /** 文件自身声明的方向（书脊 page-progression-direction / 语言）；手动覆盖不改变它。 */
+  const [autoRtl, setAutoRtl] = useState(false);
+  const directionSetting = book.readingDirection ?? "auto";
+  const rtl = resolveRtl(directionSetting, autoRtl);
+  const rtlRef = useRef(rtl);
+  rtlRef.current = rtl;
+  /** 正文书写方向探测结果（竖排 / RTL），与书脊和语言元数据共同决定自动方向。 */
+  const docRtlRef = useRef(false);
+  const directionSettingRef = useRef(directionSetting);
+  directionSettingRef.current = directionSetting;
+  /** 固定版式改翻页方向时需要重新打开以重建双页排布；用计数触发重开。 */
+  const [reloadTick, setReloadTick] = useState(0);
+  const lastBookIdRef = useRef<string | null>(null);
+  const prevDirectionSettingRef = useRef(directionSetting);
+  const wheelLockRef = useRef(0);
 
   // 外层画布空白区（固定版式留白、页边距）也响应点击翻页；iframe 内的点击由内核文档监听处理。
   const onStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -203,8 +221,7 @@ export function FoliateStage({
       return;
     }
     if (current.renderer?.getAttribute("flow") === "scrolled") return;
-    const rtl = current.book?.dir === "rtl";
-    const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+    const next = rtlRef.current ? ratio < 1 / 3 : ratio > 2 / 3;
     if (next) foliateNext(current);
     else foliatePrev(current);
   };
@@ -259,10 +276,41 @@ export function FoliateStage({
     const container = containerRef.current;
     if (!container) return;
 
+    const sameBook = lastBookIdRef.current === book.id;
+    if (!sameBook) {
+      fractionRef.current = 0;
+      setAutoRtl(false);
+    }
+    docRtlRef.current = false;
+    // 同一本书因方向变化重新打开时沿用当前进度；首次打开读本地书库里的进度。
+    const resumeFraction =
+      sameBook && fractionRef.current > 0.001 ? fractionRef.current : book.progress;
+    lastBookIdRef.current = book.id;
+
     setError(null);
     setLoading(true);
     setFixedLayout(false);
-    setRtl(false);
+
+    /** 翻页模式下滚轮 / 触控板轻扫翻一页；连续滚动模式放行原生滚动。 */
+    const applyWheel = (delta: number): boolean => {
+      const current = viewRef.current;
+      if (!current) return false;
+      if (current.renderer?.getAttribute("flow") === "scrolled") return false;
+      if (Math.abs(delta) < 4) return false;
+      const now = performance.now();
+      if (now - wheelLockRef.current < 220) return true;
+      wheelLockRef.current = now;
+      if (delta > 0) foliateNext(current);
+      else foliatePrev(current);
+      return true;
+    };
+    const onOuterWheel: EventListener = (raw) => {
+      const ev = raw as WheelEvent;
+      if (ev.ctrlKey) return;
+      const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+      if (applyWheel(delta)) ev.preventDefault();
+    };
+    container.addEventListener("wheel", onOuterWheel, { passive: false });
 
     const saveCover = async (bookId: string, cover: Blob) => {
       try {
@@ -319,7 +367,7 @@ export function FoliateStage({
             const current = viewRef.current;
             if (current) foliateNext(current);
           },
-          isRtl: () => viewRef.current?.book?.dir === "rtl",
+          isRtl: () => rtlRef.current,
           goToFraction: (frac) => {
             void viewRef.current?.goToFraction(Math.min(1, Math.max(0, frac)))?.catch?.(() => {});
           },
@@ -346,6 +394,20 @@ export function FoliateStage({
           const detail = (e as CustomEvent<{ doc: Document }>).detail;
           const doc = detail?.doc;
           if (!doc) return;
+          // 章节样式加载后再做一次方向探测：部分竖排（vertical-rl）或阿拉伯 / 希伯来
+          // EPUB 的 OPF 没写 page-progression-direction，只能从正文书写方向判断。
+          try {
+            const body = doc.body || doc.documentElement;
+            const cs = body && doc.defaultView ? doc.defaultView.getComputedStyle(body) : null;
+            const writingMode = cs?.writingMode || "";
+            const direction = cs?.direction || "";
+            if (direction === "rtl" || (writingMode.includes("vertical") && writingMode.includes("rl"))) {
+              docRtlRef.current = true;
+              setAutoRtl(true);
+            }
+          } catch {
+            // 样式不可读时沿用书脊 / 语言元数据判断。
+          }
           // 切换章节后旧选区已失效，清掉残留的浮动条。
           setSelection(null);
           const mouseupHandler: EventListener = () => setSelection(readFoliateSelection(view));
@@ -374,16 +436,23 @@ export function FoliateStage({
               return;
             }
             if (current.renderer?.getAttribute("flow") === "scrolled") return;
-            const rtl = current.book?.dir === "rtl";
-            // 阅读顺序：LTR 右/左三分区 = 下一页/上一页；RTL 相反。
-            const next = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+            // 阅读顺序：LTR 右/左三分区 = 下一页/上一页；RTL 相反（支持单本书手动覆盖）。
+            const next = rtlRef.current ? ratio < 1 / 3 : ratio > 2 / 3;
             if (next) foliateNext(current);
             else foliatePrev(current);
           };
+          const wheelHandler: EventListener = (rawEvent) => {
+            const ev = rawEvent as WheelEvent;
+            if (ev.ctrlKey) return;
+            const delta = Math.abs(ev.deltaY) >= Math.abs(ev.deltaX) ? ev.deltaY : ev.deltaX;
+            if (applyWheel(delta)) ev.preventDefault();
+          };
           doc.addEventListener("mouseup", mouseupHandler);
           doc.addEventListener("click", clickHandler);
+          doc.addEventListener("wheel", wheelHandler, { passive: false });
           docHandlers.push({ doc, type: "mouseup", handler: mouseupHandler });
           docHandlers.push({ doc, type: "click", handler: clickHandler });
+          docHandlers.push({ doc, type: "wheel", handler: wheelHandler });
           applyTypography(
             view,
             fontSizeRef.current,
@@ -394,14 +463,18 @@ export function FoliateStage({
         };
         view.addEventListener("load", loadHandler);
 
-        await view.open(file);
+        const override = directionSettingRef.current;
+        await view.open(
+          file,
+          override === "ltr" || override === "rtl" ? { dir: override } : undefined,
+        );
         if (cancelled) return;
         // 先写入显示方式（默认单栏翻页），再定位到上次阅读位置。
         applyTextLayout(view, layoutRef.current);
 
         // 重新打开时回到上次阅读位置；进度为 0 / 无效 / 接近末尾时从首页开始。
         // foliate 的 open() 只完成装载，必须再导航一次才会真正渲染出首屏内容。
-        const saved = book.progress;
+        const saved = resumeFraction;
         if (Number.isFinite(saved) && saved > 0.001 && saved < 0.999) {
           try {
             await view.goToFraction(saved);
@@ -416,8 +489,12 @@ export function FoliateStage({
         void restoreHighlights(view);
 
         const m = view.book?.metadata;
+        // 自动方向：书脊 page-progression-direction 优先，其次语言元数据；
+        // originalDir 保留文件原始声明，不受手动覆盖影响。
+        const originalRtl =
+          view.originalDir === "rtl" || isRtlLanguage(m?.language) || docRtlRef.current;
         setFixedLayout(isFixedLayoutView(view));
-        setRtl(view.book?.dir === "rtl");
+        setAutoRtl(originalRtl);
         setMeta({ title: metadataTitle(m), author: metadataCreator(m) });
         setToc(flattenToc(view.book?.toc));
         setTocHref("");
@@ -473,6 +550,7 @@ export function FoliateStage({
 
     return () => {
       cancelled = true;
+      container.removeEventListener("wheel", onOuterWheel);
       if (relocateHandler) viewRef.current?.removeEventListener("relocate", relocateHandler);
       if (loadHandler) viewRef.current?.removeEventListener("load", loadHandler);
       for (const { doc, type, handler } of docHandlers) {
@@ -484,7 +562,21 @@ export function FoliateStage({
       container.replaceChildren();
       viewRef.current = null;
     };
-  }, [book.filePath, book.id]);
+  }, [book.filePath, book.id, reloadTick]);
+
+  // 单本书翻页方向变化：流式书立即生效；固定版式书重建双页排布，保留当前进度。
+  useEffect(() => {
+    const prevSetting = prevDirectionSettingRef.current;
+    prevDirectionSettingRef.current = directionSetting;
+    const view = viewRef.current;
+    if (view?.book) {
+      view.book.dir = rtl ? "rtl" : "ltr";
+      if (prevSetting !== directionSetting && fixedLayout) {
+        setReloadTick((t) => t + 1);
+      }
+    }
+    onDirectionResolved?.(autoRtl);
+  }, [directionSetting, rtl, autoRtl, fixedLayout, onDirectionResolved]);
 
   // 字号 / 行距 / 主题变化时重新注入当前章节样式。
   useEffect(() => {

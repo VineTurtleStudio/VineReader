@@ -28,7 +28,10 @@ export interface FoliateSearchHit {
 
 /** foliate-view 句柄的最小类型声明（自定义元素由 foliate-js/view.js 注册）。 */
 export type FoliateViewHandle = HTMLElement & {
-  open(file: File | Blob | string): Promise<void>;
+  /** 打开书籍；传入 dir 可覆盖书脊声明的翻页方向（仅影响排版顺序与翻页，不改正文书写方向）。 */
+  open(file: File | Blob | string, options?: { dir?: "ltr" | "rtl" }): Promise<void>;
+  /** 文件自身声明的原始方向（补丁记录，不受手动覆盖影响）。 */
+  originalDir?: string;
   /** 释放内核渲染器；部分版本可能未暴露。 */
   close?: () => void;
   goLeft(): void;
@@ -161,7 +164,9 @@ export function bytesToUint8(raw: unknown): Uint8Array {
 }
 
 function inferMime(name: string): string {
-  const ext = name.split(".").pop()?.toLowerCase();
+  const lower = name.toLowerCase();
+  if (lower.endsWith(".fb2.zip")) return "application/x-zip-compressed-fb2";
+  const ext = lower.split(".").pop();
   switch (ext) {
     case "epub":
       return "application/epub+zip";
@@ -174,8 +179,9 @@ function inferMime(name: string): string {
     case "azw":
       return "application/vnd.amazon.ebook";
     case "fb2":
-    case "fbz":
       return "application/x-fictionbook+xml";
+    case "fbz":
+      return "application/x-zip-compressed-fb2";
     case "cbz":
       return "application/vnd.comicbook+zip";
     case "pdf":

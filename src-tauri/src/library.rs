@@ -29,6 +29,23 @@ pub struct BookEntry {
     /// 从文件内部读出的出版信息（出版社、出版日期、简介等）；老库记录为 None。
     #[serde(default)]
     pub embedded_meta: Option<EmbeddedMeta>,
+    /// 单本书翻页方向：auto（按书内信息自动）/ ltr（从左往右）/ rtl（从右往左）。
+    #[serde(default = "default_reading_direction")]
+    pub reading_direction: String,
+}
+
+/// 翻页方向默认值：自动。
+pub fn default_reading_direction() -> String {
+    "auto".to_string()
+}
+
+/// 规范化翻页方向取值；非法值回退 auto。
+pub fn normalize_reading_direction(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "ltr" => "ltr".to_string(),
+        "rtl" => "rtl".to_string(),
+        _ => "auto".to_string(),
+    }
 }
 
 /// 电子书文件自带的出版元数据，入库或打开时提取，仅存本地库。
@@ -105,6 +122,15 @@ fn is_ignore_file(name: &str) -> bool {
 
 /// 按扩展名判定一期可识别的电子书 / 压缩包格式。
 pub fn detect_format(path: &Path) -> Option<&'static str> {
+    // `.fb2.zip` 是 FictionBook 常见封装，优先按 FBZ 处理，避免被当成漫画 CBZ。
+    if path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase().ends_with(".fb2.zip"))
+        .unwrap_or(false)
+    {
+        return Some("fb2");
+    }
     let ext = path.extension()?.to_str()?.to_lowercase();
     match ext.as_str() {
         "epub" => Some("epub"),
@@ -232,6 +258,7 @@ pub fn make_file_entry(path: &Path, format: &str) -> BookEntry {
         missing: false,
         source_id: String::new(),
         embedded_meta: None,
+        reading_direction: default_reading_direction(),
     }
 }
 
@@ -261,6 +288,7 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
         missing: false,
         source_id: String::new(),
         embedded_meta: None,
+        reading_direction: default_reading_direction(),
     }
 }
 
@@ -268,20 +296,35 @@ fn make_folder_entry(dir: &Path) -> BookEntry {
 pub fn first_image(dir: &Path) -> Option<PathBuf> {
     let mut images: Vec<PathBuf> = Vec::new();
     collect_images(dir, &mut images);
-    images.sort_by(|a, b| natural_cmp(a.file_name(), b.file_name()));
+    sort_images_by_relative_path(dir, &mut images);
     images.into_iter().next()
 }
 
-/// 递归收集目录内全部图片文件，按文件名做自然排序后返回路径列表。
-/// 散图文件夹整体作为一条书库条目，正文渲染时通过本命令取图。
+/// 收集目录内全部图片文件，按相对路径做自然排序后返回绝对路径列表。
+/// 使用相对路径而非纯文件名排序，保证嵌套章节目录（如 ch1/001.jpg、ch2/001.jpg）顺序稳定。
 pub fn list_directory_images(dir: &Path) -> Vec<String> {
     let mut images: Vec<PathBuf> = Vec::new();
     collect_images(dir, &mut images);
-    images.sort_by(|a, b| natural_cmp(a.file_name(), b.file_name()));
+    sort_images_by_relative_path(dir, &mut images);
     images
         .into_iter()
         .map(|p| p.to_string_lossy().into_owned())
         .collect()
+}
+
+/// 图片路径按相对于图集根目录的路径自然排序；分隔符统一为 `/`，避免平台差异。
+pub fn sort_images_by_relative_path(root: &Path, images: &mut [PathBuf]) {
+    let key = |p: &PathBuf| {
+        p.strip_prefix(root)
+            .unwrap_or(p)
+            .to_string_lossy()
+            .replace('\\', "/")
+    };
+    images.sort_by(|a, b| {
+        let ka = key(a);
+        let kb = key(b);
+        natural_cmp(Some(std::ffi::OsStr::new(&ka)), Some(std::ffi::OsStr::new(&kb)))
+    });
 }
 
 fn collect_images(dir: &Path, out: &mut Vec<PathBuf>) {

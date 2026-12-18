@@ -26,6 +26,16 @@ export type ComicLayout = "single" | "double" | "scroll";
 /** 漫画 / 图集翻页方向：从左往右（常规）/ 从右往左（日漫）。 */
 export type ComicDirection = "ltr" | "rtl";
 
+/** 单本书翻页方向选项（自动 / 从左往右 / 从右往左）。 */
+export type ReadingDirectionSetting = "auto" | "ltr" | "rtl";
+
+/** 翻页方向统一界面文案（阅读器顶栏与设置页共用）。 */
+export const READING_DIRECTION_LABEL: Record<ReadingDirectionSetting, string> = {
+  auto: "自动",
+  ltr: "左→右",
+  rtl: "右→左",
+};
+
 /** 文字书正文字体：无衬线 / 衬线。 */
 export type ReadFont = "sans" | "serif";
 

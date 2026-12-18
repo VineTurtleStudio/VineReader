@@ -1,12 +1,15 @@
-//! 压缩包（CBZ / 加密 CBZ / CBT / CB7）按需解压读取。
+//! 压缩包（CBZ / 加密 CBZ / CBT / CB7 / CBR）按需解压读取。
 //!
-//! 图片条目按需在内存中读取交付前端，不把整本解压落地到用户书库目录。
-//! 口令只在当前会话内存使用，不写明文数据库。商业 / 私有 DRM 不触碰；
-//! RAR 容器受受限许可约束，一期不接入，仅返回暂不支持。
+//! 图片条目按需在内存中读取交付前端，不把整本解压落地到书库目录。
+//! 口令只在当前会话内存使用，不写明文数据库。商业 / 私有 DRM 不触碰。
+//! CBR（RAR）不内嵌受限许可解压库，改为调用系统已有的 7-Zip（含加密口令），
+//! 缺失时回退 Windows / macOS 自带的支持 RAR 的 bsdtar，不增加安装包体积。
 
 use std::fs::File;
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 use tar::Archive as TarArchive;
 use sevenz_rust2::{ArchiveReader, Error as SevenZError, Password};
@@ -18,8 +21,6 @@ use crate::library::{is_image_ext, natural_cmp, EmbeddedMeta};
 pub const ERR_NEEDS_PASSWORD: &str = "NEEDS_PASSWORD";
 /// 口令错误：解密校验失败。
 pub const ERR_WRONG_PASSWORD: &str = "WRONG_PASSWORD";
-/// 容器类型不支持（一期为 RAR）。
-pub const ERR_UNSUPPORTED: &str = "UNSUPPORTED_CONTAINER";
 
 /// 单个图片条目解压后的字节上限：避免畸形包内超大条目占满内存。
 const ENTRY_MAX_BYTES: usize = 20 * 1024 * 1024;
@@ -41,7 +42,7 @@ enum Container {
     Tar,
     /// 7z / CB7：纯 Rust 解码（LZMA2 / AES）。
     SevenZ,
-    /// RAR / CBR：受限许可，一期不接入。
+    /// RAR / CBR：调用系统 7-Zip（支持口令）或支持 RAR 的 bsdtar。
     Rar,
 }
 
@@ -64,6 +65,15 @@ fn ext_of_name(name: &str) -> String {
     name.rsplit('.').next().unwrap_or_default().to_lowercase()
 }
 
+/// 压缩包内图片条目按完整相对路径自然排序；嵌套章节目录不会因同名文件而交错。
+fn sort_entry_paths(names: &mut [String]) {
+    names.sort_by(|a, b| {
+        let na = a.replace('\\', "/");
+        let nb = b.replace('\\', "/");
+        natural_cmp(Some(std::ffi::OsStr::new(&na)), Some(std::ffi::OsStr::new(&nb)))
+    });
+}
+
 /// 列出压缩包内按自然排序的图片条目名。
 ///
 /// 包内存在加密条目且未给口令时返回 `NEEDS_PASSWORD`；前端据此弹口令框后重试。
@@ -72,7 +82,7 @@ pub fn list_archive_images(path: &Path, password: Option<&str>) -> Result<Vec<St
         Container::Zip => list_zip_images(path, password),
         Container::Tar => list_tar_images(path),
         Container::SevenZ => list_7z_images(path, password),
-        Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
+        Container::Rar => list_rar_images(path, password),
     }
 }
 
@@ -86,7 +96,7 @@ pub fn read_archive_entry(
         Container::Zip => read_zip_entry(path, name, password),
         Container::Tar => read_tar_entry(path, name),
         Container::SevenZ => read_7z_entry(path, name, password),
-        Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
+        Container::Rar => read_rar_entry(path, name, password),
     }
 }
 
@@ -119,7 +129,9 @@ fn list_zip_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, S
     }
 
     names.sort_by(|a, b| {
-        natural_cmp(Path::new(a).file_name(), Path::new(b).file_name())
+        let na = a.replace('\\', "/");
+        let nb = b.replace('\\', "/");
+        natural_cmp(Some(std::ffi::OsStr::new(&na)), Some(std::ffi::OsStr::new(&nb)))
     });
     Ok(names)
 }
@@ -167,9 +179,7 @@ fn list_tar_images(path: &Path) -> Result<Vec<String>, String> {
         }
     }
 
-    names.sort_by(|a, b| {
-        natural_cmp(Path::new(a).file_name(), Path::new(b).file_name())
-    });
+    sort_entry_paths(&mut names);
     Ok(names)
 }
 
@@ -219,9 +229,7 @@ fn list_7z_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, St
         .filter(|n| is_image_ext(&ext_of_name(n)))
         .collect();
 
-    names.sort_by(|a, b| {
-        natural_cmp(Path::new(a).file_name(), Path::new(b).file_name())
-    });
+    sort_entry_paths(&mut names);
     Ok(names)
 }
 
@@ -252,6 +260,42 @@ pub struct ComicMeta {
     pub year: Option<String>,
     pub month: Option<String>,
     pub language: Option<String>,
+    /// ComicInfo 阅读顺序标记：PageFlow / ReadingDirection。
+    pub page_flow: Option<String>,
+    /// ComicInfo Manga 标记：Yes / No / YesAndRightToLeft。
+    pub manga: Option<String>,
+}
+
+impl ComicMeta {
+    /// 根据 ComicInfo 标记判断阅读方向；未提供或无法识别时返回 None。
+    pub fn direction(&self) -> Option<&'static str> {
+        fn norm(raw: &Option<String>) -> Option<String> {
+            raw.as_deref().map(|s| {
+                s.chars()
+                    .filter(|c| c.is_ascii_alphanumeric())
+                    .collect::<String>()
+                    .to_ascii_lowercase()
+            })
+        }
+        if let Some(flow) = norm(&self.page_flow) {
+            if flow.contains("righttoleft") || flow == "rtl" {
+                return Some("rtl");
+            }
+            if flow.contains("lefttoright") || flow == "ltr" {
+                return Some("ltr");
+            }
+        }
+        if let Some(manga) = norm(&self.manga) {
+            // Manga=Yes 与 YesAndRightToLeft 均按日漫从右往左；No 明确为从左往右。
+            if manga.starts_with("yes") {
+                return Some("rtl");
+            }
+            if manga == "no" {
+                return Some("ltr");
+            }
+        }
+        None
+    }
 }
 
 /// ComicInfo.xml 在包内的常见文件名（小写比对）。
@@ -267,15 +311,32 @@ fn read_named_entry(
         Container::Zip => {
             let file = File::open(path).map_err(|e| e.to_string())?;
             let mut archive = ZipArchive::new(file).map_err(|e| e.to_string())?;
+            let mut hit: Option<String> = None;
             for i in 0..archive.len() {
-                let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+                let entry = archive.by_index(i).map_err(|e| e.to_string())?;
                 if entry.name().to_lowercase() == target {
-                    let mut buf = Vec::new();
-                    entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
-                    return Ok(Some(buf));
+                    hit = Some(entry.name().to_string());
+                    break;
                 }
             }
-            Ok(None)
+            let Some(entry_name) = hit else {
+                return Ok(None);
+            };
+            let mut entry = match password {
+                Some(p) => archive
+                    .by_name_decrypt(&entry_name, p.as_bytes())
+                    .map_err(|_| ERR_WRONG_PASSWORD.to_string())?,
+                None => archive.by_name(&entry_name).map_err(|e| e.to_string())?,
+            };
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf).map_err(|e| {
+                if password.is_some() {
+                    ERR_WRONG_PASSWORD.to_string()
+                } else {
+                    e.to_string()
+                }
+            })?;
+            Ok(Some(buf))
         }
         Container::Tar => {
             let file = File::open(path).map_err(|e| e.to_string())?;
@@ -308,8 +369,302 @@ fn read_named_entry(
                 None => Ok(None),
             }
         }
-        Container::Rar => Err(ERR_UNSUPPORTED.to_string()),
+        Container::Rar => {
+            let entries = rar_entries(path, password)?;
+            let Some(found) = entries
+                .into_iter()
+                .find(|e| !e.folder && e.name.to_lowercase() == target)
+            else {
+                return Ok(None);
+            };
+            if found.encrypted && password.filter(|p| !p.is_empty()).is_none() {
+                return Err(ERR_NEEDS_PASSWORD.to_string());
+            }
+            Ok(Some(read_rar_entry(path, &found.name, password)?))
+        }
     }
+}
+
+// ---- RAR / CBR（系统 7-Zip 优先，回退 bsdtar）----
+
+/// 查找系统 7-Zip 可执行文件：配置目录安装位置优先，其次 PATH 中的 7z / 7zz / 7za。
+fn seven_zip_path() -> Option<&'static PathBuf> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            let mut candidates: Vec<PathBuf> = Vec::new();
+            #[cfg(windows)]
+            {
+                for env_key in ["ProgramFiles", "ProgramFiles(x86)"] {
+                    if let Ok(pf) = std::env::var(env_key) {
+                        candidates.push(PathBuf::from(&pf).join("7-Zip").join("7z.exe"));
+                    }
+                }
+            }
+            for cand in candidates {
+                if cand.is_file() {
+                    return Some(cand);
+                }
+            }
+            for name in ["7z", "7zz", "7za"] {
+                let ok = Command::new(name)
+                    .arg("i")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok();
+                if ok {
+                    return Some(PathBuf::from(name));
+                }
+            }
+            None
+        })
+        .as_ref()
+}
+
+/// 查找系统自带、支持 RAR 的 tar（Windows 11 的 System32\\tar.exe、macOS / Linux 的 bsdtar）。
+fn rar_tar_path() -> Option<&'static PathBuf> {
+    static FOUND: OnceLock<Option<PathBuf>> = OnceLock::new();
+    FOUND
+        .get_or_init(|| {
+            #[cfg(windows)]
+            {
+                let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
+                let p = PathBuf::from(windir).join("System32").join("tar.exe");
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+            for name in ["bsdtar", "tar"] {
+                let ok = Command::new(name)
+                    .arg("--version")
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok();
+                if ok {
+                    return Some(PathBuf::from(name));
+                }
+            }
+            None
+        })
+        .as_ref()
+}
+
+fn password_non_empty(password: Option<&str>) -> Option<&str> {
+    password.filter(|p| !p.is_empty())
+}
+
+fn first_line(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("未知错误")
+        .chars()
+        .take(160)
+        .collect()
+}
+
+/// 把 7-Zip 的口令错误统一映射为前端可识别的标记。
+fn map_seven_zip_error(stderr: &str, password: Option<&str>) -> String {
+    let low = stderr.to_lowercase();
+    if low.contains("password") || low.contains("encrypted") {
+        return if password_non_empty(password).is_some() {
+            ERR_WRONG_PASSWORD.to_string()
+        } else {
+            ERR_NEEDS_PASSWORD.to_string()
+        };
+    }
+    format!("读取 CBR 失败：{}", first_line(stderr))
+}
+
+#[derive(Debug, Clone)]
+struct RarEntry {
+    name: String,
+    folder: bool,
+    encrypted: bool,
+}
+
+fn parse_7z_list(stdout: &str) -> Vec<RarEntry> {
+    let mut out: Vec<RarEntry> = Vec::new();
+    let mut cur: Option<RarEntry> = None;
+    for raw in stdout.lines() {
+        let line = raw.trim_end_matches('\r');
+        if let Some(v) = line.strip_prefix("Path = ") {
+            if let Some(prev) = cur.take() {
+                if !prev.name.is_empty() {
+                    out.push(prev);
+                }
+            }
+            cur = Some(RarEntry {
+                name: v.to_string(),
+                folder: false,
+                encrypted: false,
+            });
+        } else if let Some(rest) = cur.as_mut() {
+            if let Some(v) = line.strip_prefix("Folder = ") {
+                rest.folder = v.trim() == "+";
+            } else if let Some(v) = line.strip_prefix("Encrypted = ") {
+                rest.encrypted = v.trim() == "+";
+            }
+        }
+    }
+    if let Some(last) = cur {
+        if !last.name.is_empty() {
+            out.push(last);
+        }
+    }
+    out
+}
+
+fn rar_entries_via_7z(
+    exe: &Path,
+    path: &Path,
+    password: Option<&str>,
+) -> Result<Vec<RarEntry>, String> {
+    let pw = password_non_empty(password);
+    let mut cmd = Command::new(exe);
+    cmd.args(["l", "-slt", "-ba"]);
+    if let Some(p) = pw {
+        cmd.arg(format!("-p{p}"));
+    }
+    cmd.arg(path);
+    let output = cmd.output().map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let mapped = map_seven_zip_error(&stderr, pw);
+        // 列表阶段没有口令提示时，把未加密损坏的情况回退给 tar 再判定。
+        if mapped == ERR_NEEDS_PASSWORD || mapped == ERR_WRONG_PASSWORD {
+            return Err(mapped);
+        }
+        return Err(mapped);
+    }
+    Ok(parse_7z_list(&String::from_utf8_lossy(&output.stdout)))
+}
+
+fn rar_all_names_via_tar(tar: &Path, path: &Path) -> Result<Vec<String>, String> {
+    let output = Command::new(tar)
+        .arg("-tf")
+        .arg(path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !output.status.success() {
+        return Err(format!(
+            "读取 CBR 失败：{}",
+            first_line(&String::from_utf8_lossy(&output.stderr))
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|l| l.trim_end_matches('\r').to_string())
+        .filter(|l| !l.is_empty() && !l.ends_with('/'))
+        .collect())
+}
+
+fn rar_entries(path: &Path, password: Option<&str>) -> Result<Vec<RarEntry>, String> {
+    let pw = password_non_empty(password);
+    let mut last_err: Option<String> = None;
+    if let Some(exe) = seven_zip_path() {
+        match rar_entries_via_7z(exe, path, pw) {
+            Ok(entries) => return Ok(entries),
+            Err(e) if e == ERR_NEEDS_PASSWORD || e == ERR_WRONG_PASSWORD => return Err(e),
+            Err(e) => last_err = Some(e),
+        }
+    }
+    if let Some(tar) = rar_tar_path() {
+        match rar_all_names_via_tar(tar, path) {
+            Ok(names) => {
+                return Ok(names
+                    .into_iter()
+                    .map(|name| RarEntry {
+                        name,
+                        folder: false,
+                        encrypted: false,
+                    })
+                    .collect())
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        "读取 CBR 需要系统安装 7-Zip，或使用自带支持 RAR 的 tar（Windows 11 / macOS）".to_string()
+    }))
+}
+
+fn list_rar_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, String> {
+    let pw = password_non_empty(password);
+    let entries = rar_entries(path, pw)?;
+    let mut names: Vec<String> = Vec::new();
+    let mut has_encrypted = false;
+    for entry in entries {
+        if entry.folder {
+            continue;
+        }
+        if !is_image_ext(&ext_of_name(&entry.name)) {
+            continue;
+        }
+        if entry.encrypted {
+            has_encrypted = true;
+        }
+        names.push(entry.name);
+    }
+    if has_encrypted && pw.is_none() {
+        return Err(ERR_NEEDS_PASSWORD.to_string());
+    }
+    sort_entry_paths(&mut names);
+    Ok(names)
+}
+
+fn read_rar_entry(path: &Path, name: &str, password: Option<&str>) -> Result<Vec<u8>, String> {
+    let pw = password_non_empty(password);
+    let mut last_err: Option<String> = None;
+    if let Some(exe) = seven_zip_path() {
+        let mut cmd = Command::new(exe);
+        cmd.args(["x", "-so"]);
+        if let Some(p) = pw {
+            cmd.arg(format!("-p{p}"));
+        }
+        cmd.arg(path).arg(name);
+        let output = cmd.output().map_err(|e| e.to_string())?;
+        if output.status.success() {
+            check_entry_size(&output.stdout)?;
+            return Ok(output.stdout);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let mapped = map_seven_zip_error(&stderr, pw);
+        if mapped == ERR_NEEDS_PASSWORD || mapped == ERR_WRONG_PASSWORD {
+            return Err(mapped);
+        }
+        last_err = Some(mapped);
+    }
+    if pw.is_none() {
+        if let Some(tar) = rar_tar_path() {
+            let output = Command::new(tar)
+                .arg("-xOf")
+                .arg(path)
+                .arg("--")
+                .arg(name)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if output.status.success() {
+                check_entry_size(&output.stdout)?;
+                return Ok(output.stdout);
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let low = stderr.to_lowercase();
+            if low.contains("encrypted") || low.contains("password") {
+                return Err(
+                    "此 CBR 已加密，需要系统安装 7-Zip 后重试（应用会自动调用）".to_string()
+                );
+            }
+            last_err = Some(format!("读取 CBR 失败：{}", first_line(&stderr)));
+        }
+    }
+    Err(last_err.unwrap_or_else(|| {
+        "读取 CBR 需要系统安装 7-Zip，或使用自带支持 RAR 的 tar（Windows 11 / macOS）".to_string()
+    }))
 }
 
 /// 解码常见 XML / HTML 实体（命名实体与十进制 / 十六进制数字实体）。
@@ -472,25 +827,40 @@ fn meta_property_text(xml: &str, property: &str) -> Option<String> {
     None
 }
 
-/// 读取并解析包内 ComicInfo.xml；无该清单时返回 `Ok(None)`。加密包未给口令时读取失败被忽略。
+/// 解析 ComicInfo.xml 文本为轻量漫画元数据。
+pub fn parse_comic_info(text: &str) -> ComicMeta {
+    ComicMeta {
+        title: first_tag_text(text, "Title"),
+        writer: first_tag_text(text, "Writer"),
+        series: first_tag_text(text, "Series"),
+        number: first_tag_text(text, "Number"),
+        publisher: first_tag_text(text, "Publisher"),
+        summary: first_tag_text(text, "Summary"),
+        genre: first_tag_text(text, "Genre"),
+        year: first_tag_text(text, "Year"),
+        month: first_tag_text(text, "Month"),
+        language: first_tag_text(text, "LanguageISO"),
+        page_flow: first_tag_text(text, "PageFlow")
+            .or_else(|| first_tag_text(text, "ReadingDirection")),
+        manga: first_tag_text(text, "Manga"),
+    }
+}
+
+/// 读取并解析包内 ComicInfo.xml；无该清单时返回 `Ok(None)`。
 pub fn read_comic_info(path: &Path) -> Result<Option<ComicMeta>, String> {
-    let Some(bytes) = read_named_entry(path, COMIC_INFO_NAME, None)? else {
+    read_comic_info_with_password(path, None)
+}
+
+/// 读取并解析包内 ComicInfo.xml，加密包可传入口令。
+pub fn read_comic_info_with_password(
+    path: &Path,
+    password: Option<&str>,
+) -> Result<Option<ComicMeta>, String> {
+    let Some(bytes) = read_named_entry(path, COMIC_INFO_NAME, password)? else {
         return Ok(None);
     };
     let text = String::from_utf8_lossy(&bytes);
-    let meta = ComicMeta {
-        title: first_tag_text(&text, "Title"),
-        writer: first_tag_text(&text, "Writer"),
-        series: first_tag_text(&text, "Series"),
-        number: first_tag_text(&text, "Number"),
-        publisher: first_tag_text(&text, "Publisher"),
-        summary: first_tag_text(&text, "Summary"),
-        genre: first_tag_text(&text, "Genre"),
-        year: first_tag_text(&text, "Year"),
-        month: first_tag_text(&text, "Month"),
-        language: first_tag_text(&text, "LanguageISO"),
-    };
-    Ok(Some(meta))
+    Ok(Some(parse_comic_info(&text)))
 }
 
 /// 把 ComicInfo 字段映射为书库展示用的内嵌元数据，供书籍信息面板展示。

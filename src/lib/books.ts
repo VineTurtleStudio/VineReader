@@ -1,4 +1,4 @@
-import type { BookMeta } from "../types/book";
+import type { BookMeta, ReadingDirection } from "../types/book";
 import { call } from "./tauri";
 
 /**
@@ -17,4 +17,23 @@ export async function addPaths(paths: string[]): Promise<BookMeta[]> {
 /** 手动标记已读（进度置 1）或未读（进度置 0），不改动最近阅读时间与源文件。 */
 export async function markBookReadState(bookId: string, read: boolean): Promise<void> {
   return call("mark_book_read_state", { bookId, read });
+}
+
+/** 设置单本书的翻页方向（auto / ltr / rtl），只更新本地书库，返回最新条目。 */
+export async function setBookReadingDirection(
+  bookId: string,
+  direction: ReadingDirection,
+): Promise<BookMeta | null> {
+  return call<BookMeta | null>("set_book_reading_direction", { bookId, direction });
+}
+
+/** 读取图集文件夹 / 漫画压缩包内 ComicInfo 的方向提示；无提示时返回 auto。 */
+export async function readReadingDirectionHint(
+  bookId: string,
+  password?: string | null,
+): Promise<ReadingDirection> {
+  return call<ReadingDirection>("read_reading_direction_hint", {
+    bookId,
+    password: password ?? null,
+  });
 }

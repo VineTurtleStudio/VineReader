@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { call } from "../lib/tauri";
 import { bytesToUint8 } from "../lib/reader";
+import { readReadingDirectionHint } from "../lib/books";
+import { resolveRtl } from "../lib/readingDirection";
 import { reportOpenFailure } from "../lib/diagnostics";
 import { StageError } from "../components/StageError";
 import type { BookMeta } from "../types/book";
@@ -25,6 +27,8 @@ interface FolderStageProps {
   onProgress?: (bookId: string, progress: number) => void;
   /** 注册翻页命令，供键盘左右翻页。 */
   onNavReady?: (nav: StageNav | null) => void;
+  /** 上报按文件内容自动判断出的方向（true 为从右往左）。 */
+  onDirectionResolved?: (autoRtl: boolean) => void;
 }
 
 function mimeByPath(path: string): string {
@@ -45,14 +49,20 @@ function mimeByPath(path: string): string {
   }
 }
 
-export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) {
+export function FolderStage({ book, onProgress, onNavReady, onDirectionResolved }: FolderStageProps) {
   const [images, setImages] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [listing, setListing] = useState(true);
   const [layout, setLayout] = useState<ComicLayout>(getComicLayout);
   const [direction, setDirection] = useState<ComicDirection>(getComicDirection);
-  const rtl = direction === "rtl";
+  /** 来自文件夹内 ComicInfo.xml 的方向提示；auto 表示未声明。 */
+  const [metaDirection, setMetaDirection] = useState<"auto" | "ltr" | "rtl">("auto");
+  const autoRtl = metaDirection !== "auto" ? metaDirection === "rtl" : direction === "rtl";
+  const rtl = resolveRtl(book.readingDirection, autoRtl);
+  const rtlRef = useRef(rtl);
+  rtlRef.current = rtl;
+  const wheelLockRef = useRef(0);
   /** 缓存命中后触发重渲染的内部计数。 */
   const [, setTick] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -108,6 +118,26 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
   const step = layout === "double" ? 2 : 1;
   // 双页模式下，日漫从右往左看：当前页排在右侧、下一页排在左侧。
   const displayed = layout === "double" && rtl ? [...visible].reverse() : visible;
+
+  // 读取文件夹内 ComicInfo.xml 的方向标记。
+  useEffect(() => {
+    let cancelled = false;
+    setMetaDirection("auto");
+    readReadingDirectionHint(book.id)
+      .then((hint) => {
+        if (!cancelled) setMetaDirection(hint === "rtl" || hint === "ltr" ? hint : "auto");
+      })
+      .catch(() => {
+        // 读取失败回退全局默认方向。
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [book.id]);
+
+  useEffect(() => {
+    onDirectionResolved?.(autoRtl);
+  }, [autoRtl, onDirectionResolved]);
 
   // 设置页修改漫画 / 图集显示方式或翻页方向后即时切换。
   useEffect(() => {
@@ -305,8 +335,20 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
       return;
     }
     if (layout === "scroll") return;
-    const wantsNext = rtl ? ratio < 1 / 3 : ratio > 2 / 3;
+    const wantsNext = rtlRef.current ? ratio < 1 / 3 : ratio > 2 / 3;
     if (wantsNext) next();
+    else prev();
+  };
+
+  // 翻页模式滚轮 / 触控板轻扫翻页；纵向滚动模式保留原生滚动。
+  const onCanvasWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (layout === "scroll") return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(delta) < 4) return;
+    const now = performance.now();
+    if (now - wheelLockRef.current < 220) return;
+    wheelLockRef.current = now;
+    if (delta > 0) next();
     else prev();
   };
 
@@ -349,6 +391,7 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
           ) : (
             <div className={`stage-canvas${layout === "double" ? " stage-canvas--spread" : " stage-canvas--comic"}`}
               onClick={onCanvasClick}
+              onWheel={onCanvasWheel}
             >
               {displayed.map((i) => {
                 const path = images[i];
@@ -371,8 +414,13 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
             </div>
           )}
           <div className="stage-nav">
-            <button type="button" className="nav-btn" onClick={prev} disabled={index === 0}>
-              ← 上一页
+            <button
+              type="button"
+              className="nav-btn"
+              onClick={prev}
+              disabled={layout !== "scroll" && index === 0}
+            >
+              {rtl ? "上一页 →" : "← 上一页"}
             </button>
             <span className="stage-meta">
               {book.title} · {index + 1} / {images.length}
@@ -412,9 +460,9 @@ export function FolderStage({ book, onProgress, onNavReady }: FolderStageProps) 
               type="button"
               className="nav-btn"
               onClick={next}
-              disabled={index >= images.length - 1}
+              disabled={layout !== "scroll" && index + step >= images.length}
             >
-              下一页 →
+              {rtl ? "← 下一页" : "下一页 →"}
             </button>
           </div>
         </>

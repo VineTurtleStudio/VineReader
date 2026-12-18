@@ -334,8 +334,8 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
           </div>
         </div>
         <div className="settings-row">
-          <span className="settings-label">漫画方向</span>
-          <div className="settings-options" role="radiogroup" aria-label="漫画翻页方向">
+          <span className="settings-label">漫画默认方向</span>
+          <div className="settings-options" role="radiogroup" aria-label="漫画默认翻页方向">
             {(Object.keys(COMIC_DIRECTION_LABEL) as ComicDirection[]).map((value) => (
               <button
                 key={value}
@@ -368,7 +368,7 @@ export function SettingsPage({ theme, onThemeChange, onLibraryChanged }: Setting
           </div>
         </div>
         <p className="settings-hint">
-          也可以在阅读器底部的工具栏里临时切换。漫画方向选“从右往左”时，左右点击翻页与方向键会一并反过来，双页按日漫顺序排布。
+          也可以在阅读器底部的工具栏里临时切换。每本书会优先按文件内标记自动判断方向（EPUB / MOBI 书脊方向、ComicInfo 的 Manga / PageFlow），没有标记时漫画 / 图集使用这里的默认方向；单本书可在阅读器顶栏单独改，选择会记住。
         </p>
       </section>
 

@@ -459,6 +459,20 @@ impl DbState {
             )
             .map_err(|e| e.to_string())?;
         }
+        // 旧库补 `reading_direction` 列（单本书翻页方向：auto / ltr / rtl）。
+        let has_direction: bool = conn
+            .prepare("PRAGMA table_info(books)")
+            .map_err(|e| e.to_string())?
+            .query_map([], |row| row.get::<_, String>(1))
+            .map_err(|e| e.to_string())?
+            .any(|c| c.map_or(false, |c| c == "reading_direction"));
+        if !has_direction {
+            conn.execute(
+                "ALTER TABLE books ADD COLUMN reading_direction TEXT NOT NULL DEFAULT 'auto'",
+                (),
+            )
+            .map_err(|e| e.to_string())?;
+        }
         Ok(())
     }
 
@@ -538,6 +552,23 @@ impl DbState {
         )
         .map(|_| ())
         .map_err(|e| e.to_string())
+    }
+
+    /// 回写单本书的翻页方向（auto / ltr / rtl）；只改本地库，不动源文件。
+    pub fn set_reading_direction(
+        &self,
+        book_id: &str,
+        direction: &str,
+    ) -> Result<Option<BookEntry>, String> {
+        let direction = crate::library::normalize_reading_direction(direction);
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE books SET reading_direction = ?2 WHERE id = ?1",
+            (book_id, &direction),
+        )
+        .map_err(|e| e.to_string())?;
+        drop(conn);
+        self.get_book(book_id)
     }
 
     /// 记录某本书最近一次打开 / 阅读时间；仅改本地库，不动源文件。
@@ -633,7 +664,7 @@ fn clean_title(raw: &str) -> String {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at, reading_direction
                 FROM books WHERE id = ?1
                 "#,
             )
@@ -653,6 +684,9 @@ fn clean_title(raw: &str) -> String {
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                     embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),
+                    reading_direction: crate::library::normalize_reading_direction(
+                        &row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                    ),
                 })
             })
             .optional()
@@ -712,7 +746,7 @@ fn clean_title(raw: &str) -> String {
         let mut stmt = conn
             .prepare(
                 r#"
-                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at
+                SELECT id, title, author, format, cover_path, file_path, progress, added_at, source_id, meta_json, last_read_at, reading_direction
                 FROM books
                 ORDER BY added_at DESC, title ASC
                 "#,
@@ -734,6 +768,9 @@ fn clean_title(raw: &str) -> String {
                     missing: false,
                     source_id: row.get::<_, Option<String>>(8)?.unwrap_or_default(),
                     embedded_meta: meta_from_json(row.get::<_, Option<String>>(9)?),
+                    reading_direction: crate::library::normalize_reading_direction(
+                        &row.get::<_, Option<String>>(11)?.unwrap_or_default(),
+                    ),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -1061,11 +1098,15 @@ fn clean_title(raw: &str) -> String {
                     .filter(|m| !m.is_null())
                     .and_then(|m| serde_json::from_value::<EmbeddedMeta>(m.clone()).ok())
                     .and_then(|m| meta_to_json(&Some(m)));
+                let reading_direction = field("readingDirection", "reading_direction")
+                    .and_then(|x| x.as_str())
+                    .map(crate::library::normalize_reading_direction)
+                    .unwrap_or_else(crate::library::default_reading_direction);
 
                 conn.execute(
                     r#"
-                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id, meta_json)
-                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10)
+                    INSERT INTO books (id, title, author, format, cover_path, file_path, progress, added_at, hash, source_id, meta_json, reading_direction)
+                    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL, ?9, ?10, ?11)
                     "#,
                     (
                         &id,
@@ -1078,6 +1119,7 @@ fn clean_title(raw: &str) -> String {
                         added_at,
                         source_id,
                         &meta_json,
+                        &reading_direction,
                     ),
                 )
                 .map(|_| ())

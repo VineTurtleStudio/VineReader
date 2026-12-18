@@ -11,6 +11,9 @@ export interface EmbeddedMeta {
   rights?: string | null;
 }
 
+/** 单本书翻页方向设置：自动（按书内信息判断）/ 从左往右 / 从右往左。 */
+export type ReadingDirection = "auto" | "ltr" | "rtl";
+
 /** 书库条目元数据（与后端 SQLite 记录对应，字段以方案第 8 章为准）。 */
 export interface BookMeta {
   id: string;
@@ -33,6 +36,8 @@ export interface BookMeta {
   missing: boolean;
   /** 从文件内部读出的出版信息；文件中没有或尚未提取时为 null。 */
   embeddedMeta?: EmbeddedMeta | null;
+  /** 单本书翻页方向；旧数据或未设置时为 auto。 */
+  readingDirection?: ReadingDirection;
 }
 
 /** 阅读器内定位信息（章节 / 页码 / 锚点），批注定位复用。 */
