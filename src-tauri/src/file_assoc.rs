@@ -20,33 +20,195 @@ pub struct AssocSpec {
 
 /// 应用可以打开的全部扩展名及其关联显示信息（顺序即设置页展示顺序）。
 pub const ASSOC_SPECS: &[AssocSpec] = &[
-    AssocSpec { ext: "epub", label: "EPUB 电子书", description: "EPUB 2 / EPUB 3，含固定版式与加密字体去混淆", category: "ebook", generic: false },
-    AssocSpec { ext: "mobi", label: "MOBI 电子书", description: "Mobipocket 电子书，兼容无 DRM 的 Kindle 文件", category: "ebook", generic: false },
-    AssocSpec { ext: "azw3", label: "AZW3 电子书", description: "Kindle KF8 格式（不含商业 DRM）", category: "ebook", generic: false },
-    AssocSpec { ext: "azw", label: "AZW 电子书", description: "早期 Kindle 格式（不含商业 DRM）", category: "ebook", generic: false },
-    AssocSpec { ext: "prc", label: "PRC 电子书", description: "PalmDOC / Mobipocket 容器", category: "ebook", generic: false },
-    AssocSpec { ext: "pdb", label: "PDB 电子书", description: "Palm 数据库容器，按 BOOKMOBI 魔数识别", category: "ebook", generic: false },
-    AssocSpec { ext: "fb2", label: "FB2 电子书", description: "FictionBook 2 电子书", category: "ebook", generic: false },
-    AssocSpec { ext: "fbz", label: "FBZ 电子书", description: "压缩的 FictionBook 电子书", category: "ebook", generic: false },
-    AssocSpec { ext: "cbz", label: "CBZ 漫画包", description: "ZIP 打包的漫画 / 图集，支持加密与 ComicInfo", category: "comic", generic: false },
-    AssocSpec { ext: "cbr", label: "CBR 漫画包", description: "RAR 打包的漫画 / 图集，通过系统 7-Zip 解压", category: "comic", generic: false },
-    AssocSpec { ext: "cb7", label: "CB7 漫画包", description: "7z 打包的漫画 / 图集", category: "comic", generic: false },
-    AssocSpec { ext: "cbt", label: "CBT 漫画包", description: "TAR 打包的漫画 / 图集", category: "comic", generic: false },
-    AssocSpec { ext: "zip", label: "ZIP 压缩包", description: "按漫画包读取 ZIP 内的图片", category: "comic", generic: true },
-    AssocSpec { ext: "rar", label: "RAR 压缩包", description: "按漫画包读取 RAR 内的图片（需要系统 7-Zip）", category: "comic", generic: true },
-    AssocSpec { ext: "7z", label: "7z 压缩包", description: "按漫画包读取 7z 内的图片", category: "comic", generic: true },
-    AssocSpec { ext: "tar", label: "TAR 压缩包", description: "按漫画包读取 TAR 内的图片", category: "comic", generic: true },
-    AssocSpec { ext: "tgz", label: "TGZ 压缩包", description: "按漫画包读取 tar.gz 内的图片", category: "comic", generic: true },
-    AssocSpec { ext: "pdf", label: "PDF 文档", description: "PDF.js 渲染，支持打开密码与双页 / 适应宽度", category: "document", generic: false },
-    AssocSpec { ext: "txt", label: "纯文本", description: "UTF-8 / UTF-16 / GB18030 / Big5 等编码自动识别", category: "document", generic: false },
-    AssocSpec { ext: "md", label: "Markdown 文档", description: "标题、列表、引用、代码块、表格等常用语法", category: "document", generic: false },
-    AssocSpec { ext: "markdown", label: "Markdown 文档", description: "Markdown 长扩展名", category: "document", generic: false },
-    AssocSpec { ext: "html", label: "HTML 文档", description: "网页 / HTML 电子书正文，过滤脚本与样式", category: "document", generic: false },
-    AssocSpec { ext: "htm", label: "HTML 文档", description: "HTML 短扩展名", category: "document", generic: false },
-    AssocSpec { ext: "xhtml", label: "XHTML 文档", description: "XHTML 正文", category: "document", generic: false },
-    AssocSpec { ext: "rtf", label: "RTF 文档", description: "富文本格式，提取段落与基础样式", category: "document", generic: false },
-    AssocSpec { ext: "docx", label: "DOCX 文档", description: "Word 文档，读取正文、标题、列表与表格", category: "document", generic: false },
-    AssocSpec { ext: "odt", label: "ODT 文档", description: "OpenDocument 文本文档", category: "document", generic: false },
+    AssocSpec {
+        ext: "epub",
+        label: "EPUB 电子书",
+        description: "EPUB 2 / EPUB 3，含固定版式与加密字体去混淆",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "mobi",
+        label: "MOBI 电子书",
+        description: "Mobipocket 电子书，兼容无 DRM 的 Kindle 文件",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "azw3",
+        label: "AZW3 电子书",
+        description: "Kindle KF8 格式（不含商业 DRM）",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "azw",
+        label: "AZW 电子书",
+        description: "早期 Kindle 格式（不含商业 DRM）",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "prc",
+        label: "PRC 电子书",
+        description: "PalmDOC / Mobipocket 容器",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "pdb",
+        label: "PDB 电子书",
+        description: "Palm 数据库容器，按 BOOKMOBI 魔数识别",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "fb2",
+        label: "FB2 电子书",
+        description: "FictionBook 2 电子书",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "fbz",
+        label: "FBZ 电子书",
+        description: "压缩的 FictionBook 电子书",
+        category: "ebook",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "cbz",
+        label: "CBZ 漫画包",
+        description: "ZIP 打包的漫画 / 图集，支持加密与 ComicInfo",
+        category: "comic",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "cbr",
+        label: "CBR 漫画包",
+        description: "RAR 打包的漫画 / 图集，通过系统 7-Zip 解压",
+        category: "comic",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "cb7",
+        label: "CB7 漫画包",
+        description: "7z 打包的漫画 / 图集",
+        category: "comic",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "cbt",
+        label: "CBT 漫画包",
+        description: "TAR 打包的漫画 / 图集",
+        category: "comic",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "zip",
+        label: "ZIP 压缩包",
+        description: "按漫画包读取 ZIP 内的图片",
+        category: "comic",
+        generic: true,
+    },
+    AssocSpec {
+        ext: "rar",
+        label: "RAR 压缩包",
+        description: "按漫画包读取 RAR 内的图片（需要系统 7-Zip）",
+        category: "comic",
+        generic: true,
+    },
+    AssocSpec {
+        ext: "7z",
+        label: "7z 压缩包",
+        description: "按漫画包读取 7z 内的图片",
+        category: "comic",
+        generic: true,
+    },
+    AssocSpec {
+        ext: "tar",
+        label: "TAR 压缩包",
+        description: "按漫画包读取 TAR 内的图片",
+        category: "comic",
+        generic: true,
+    },
+    AssocSpec {
+        ext: "tgz",
+        label: "TGZ 压缩包",
+        description: "按漫画包读取 tar.gz 内的图片",
+        category: "comic",
+        generic: true,
+    },
+    AssocSpec {
+        ext: "pdf",
+        label: "PDF 文档",
+        description: "PDF.js 渲染，支持打开密码与双页 / 适应宽度",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "txt",
+        label: "纯文本",
+        description: "UTF-8 / UTF-16 / GB18030 / Big5 等编码自动识别",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "md",
+        label: "Markdown 文档",
+        description: "标题、列表、引用、代码块、表格等常用语法",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "markdown",
+        label: "Markdown 文档",
+        description: "Markdown 长扩展名",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "html",
+        label: "HTML 文档",
+        description: "网页 / HTML 电子书正文，过滤脚本与样式",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "htm",
+        label: "HTML 文档",
+        description: "HTML 短扩展名",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "xhtml",
+        label: "XHTML 文档",
+        description: "XHTML 正文",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "rtf",
+        label: "RTF 文档",
+        description: "富文本格式，提取段落与基础样式",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "docx",
+        label: "DOCX 文档",
+        description: "Word 文档，读取正文、标题、列表与表格",
+        category: "document",
+        generic: false,
+    },
+    AssocSpec {
+        ext: "odt",
+        label: "ODT 文档",
+        description: "OpenDocument 文本文档",
+        category: "document",
+        generic: false,
+    },
 ];
 
 /// 旧版安装器通过 tauri.conf.json 的 fileAssociations 静默写入的友好 ProgID 名称。
@@ -113,7 +275,9 @@ pub fn association_state() -> AssociationState {
                     user_choice: false,
                 })
                 .collect(),
-            message: Some("文件关联设置目前仅在 Windows 上可用；其他平台请使用系统默认应用设置。".to_string()),
+            message: Some(
+                "文件关联设置目前仅在 Windows 上可用；其他平台请使用系统默认应用设置。".to_string(),
+            ),
         }
     }
 }
@@ -155,18 +319,23 @@ mod tests {
     #[test]
     fn add_and_remove_single_extension() {
         // 仅在原本没有 VineReader 注册表键、且测试前没有 HKCU .odt 默认值时运行，避免影响真实环境。
+        // 条件不满足时安静跳过，不当作失败：开发机上几乎总有 .odt 关联。
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        assert!(
-            hkcu.open_subkey("Software\\VineReader").is_err(),
-            "已有 VineReader 注册表状态，跳过单扩展名写入测试"
-        );
-        let had_odt = hkcu.open_subkey("Software\\Classes\\.odt").is_ok();
-        assert!(!had_odt, "已有 HKCU .odt 键，跳过测试");
+        if hkcu.open_subkey("Software\\VineReader").is_ok() {
+            eprintln!("已有 VineReader 注册表状态，跳过单扩展名写入测试");
+            return;
+        }
+        if hkcu.open_subkey("Software\\Classes\\.odt").is_ok() {
+            eprintln!("已有 HKCU .odt 键，跳过单扩展名写入测试");
+            return;
+        }
 
         let classes = hkcu
             .open_subkey_with_flags("Software\\Classes", KEY_READ | KEY_WRITE)
             .unwrap();
-        let (backup, _) = hkcu.create_subkey("Software\\VineReader\\DefaultsBackup").unwrap();
+        let (backup, _) = hkcu
+            .create_subkey("Software\\VineReader\\DefaultsBackup")
+            .unwrap();
         let (file_assoc, _) = hkcu
             .create_subkey("Software\\VineReader\\Capabilities\\FileAssociations")
             .unwrap();
@@ -188,7 +357,9 @@ mod tests {
 
         super::win::remove_association(&hkcu, &classes, &backup, &file_assoc, "odt");
 
-        assert!(hkcu.open_subkey("Software\\Classes\\VineReader.odt").is_err());
+        assert!(hkcu
+            .open_subkey("Software\\Classes\\VineReader.odt")
+            .is_err());
         let ext_key_after = hkcu.open_subkey("Software\\Classes\\.odt").unwrap();
         assert!(ext_key_after.get_value::<String, _>("").is_err());
         assert!(file_assoc.get_value::<String, _>(".odt").is_err());
@@ -390,7 +561,13 @@ mod win {
         }
     }
 
-    pub(super) fn remove_association(hkcu: &RegKey, classes: &RegKey, backup: &RegKey, file_assoc: &RegKey, ext: &str) {
+    pub(super) fn remove_association(
+        hkcu: &RegKey,
+        classes: &RegKey,
+        backup: &RegKey,
+        file_assoc: &RegKey,
+        ext: &str,
+    ) {
         let pid = own_prog_id(ext);
         let _ = classes.delete_subkey_all(format!("VineReader.{}", ext));
         let ext_path = format!("Software\\Classes\\.{}", ext);
@@ -419,7 +596,12 @@ mod win {
         let _ = file_assoc.delete_value(format!(".{}", ext));
     }
 
-    pub(super) fn add_association(hkcu: &RegKey, backup: &RegKey, file_assoc: &RegKey, spec: &AssocSpec) {
+    pub(super) fn add_association(
+        hkcu: &RegKey,
+        backup: &RegKey,
+        file_assoc: &RegKey,
+        spec: &AssocSpec,
+    ) {
         let ext = spec.ext;
         let pid = own_prog_id(ext);
         let exe = exe_path();
@@ -443,7 +625,9 @@ mod win {
                 );
             }
         }
-        if let Ok((class_key, _)) = hkcu.create_subkey(format!("Software\\Classes\\VineReader.{}", ext)) {
+        if let Ok((class_key, _)) =
+            hkcu.create_subkey(format!("Software\\Classes\\VineReader.{}", ext))
+        {
             let _ = class_key.set_value("", &format!("VineReader {} 文件", ext.to_uppercase()));
             if let Ok((icon_key, _)) = class_key.create_subkey("DefaultIcon") {
                 let _ = icon_key.set_value("", &format!("\"{}\",0", exe));
