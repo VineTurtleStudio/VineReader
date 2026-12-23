@@ -40,7 +40,7 @@
 - **Windows x64 安装包**：[VineReader-Setup.exe](https://github.com/VineTurtleStudio/vine-releases/releases/latest/download/VineReader-Setup.exe)（NSIS，约 6.1 MB，适用于 Windows 10 / 11）
 - **发行说明与校验值**：[VineReader Releases](https://github.com/VineTurtleStudio/VineReader/releases)
 
-安装包未做代码签名，首次运行时 Windows SmartScreen 可能提示未知发布者，选择「更多信息 → 仍要运行」即可。Linux 与 macOS 安装包尚未提供，可按下方说明从源码构建。
+当前公开发布的安装包未做代码签名，首次运行时 Windows SmartScreen 可能提示未知发布者，选择「更多信息 → 仍要运行」即可。Linux 与 macOS 安装包尚未提供下载入口，可由 CI 产出或按下方说明从源码构建。
 
 ## 从源码运行
 
@@ -55,6 +55,35 @@ pnpm build:windows       # Windows NSIS 安装包
 pnpm build:linux         # Linux deb + AppImage
 pnpm build:macos         # macOS app + dmg（Apple Silicon）
 ```
+
+## 自动化构建与发布
+
+CI 定义在 `.github/workflows/build.yml`，不需要本地装好三套工具链：
+
+| 触发 | 做什么 |
+|---|---|
+| Push 到 `main` / Pull Request | `quality`：前端类型检查与构建、`cargo fmt --check`、`cargo test`；通过后三平台构建 |
+| `workflow_dispatch` | 手动触发一次完整构建，产物从 Actions 的 Artifacts 下载 |
+| 推送 `v*` 标签 | 额外执行 `release`：把三个平台的安装包与 `SHA256SUMS.txt` 发到 GitHub Release |
+
+各平台产物：Windows 为 NSIS 安装包（`Windows x64`），Linux 为 `.deb` + `.AppImage`（`Linux x64`），macOS 为 `.app` + `.dmg`（`macOS arm64`，Apple Silicon）。
+
+**Windows 代码签名**：在仓库 `Settings → Secrets and variables → Actions` 里配置以下两个 Secret 后，Windows 构建会自动导入证书并给安装包和 exe 签名：
+
+- `WINDOWS_CERT_PFX_BASE64`：Authenticode 代码签名证书（`.pfx`）的 Base64 文本
+- `WINDOWS_CERT_PASSWORD`：该证书的密码
+
+没有配置时照常产出未签名安装包，不会让构建失败。
+
+## 已知限制
+
+- 公开发布渠道目前只有 Windows x64 安装包；Linux / macOS 可以自行构建，CI 也会产出安装包。
+- 安装包未做代码签名，SmartScreen 会提示未知发布者。
+- CBR 解压依赖系统已安装的 7-Zip；Kindle KFX、Adobe ADEPT 等商业 DRM 不支持。
+- 文本搜索仅限当前这本书；跨书全文检索、OPDS 书源、词典 / 划词翻译 / 朗读、阅读统计、批注导出 Markdown、界面多语言仍在设计方案的二期清单里，尚未实现。
+- DOCX / ODT 可以阅读，但暂不提取其中的内嵌图片。
+- 文件关联自动接管只在 Windows 上可用，其他平台需要使用系统默认应用设置。
+- 界面目前只有简体中文。
 
 ## 隐私说明
 
