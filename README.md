@@ -35,6 +35,13 @@
 | 漫画与图集 | 散图文件夹、CBZ / ZIP、CBR / RAR、CBT / TAR、CB7 / 7z，支持带口令的压缩包 |
 | 说明 | CBR 依赖系统 7-Zip；加密 CBR 的解压效果取决于环境。Kindle KFX、Adobe ADEPT 等商业 DRM 不在支持范围。 |
 
+## 下载安装
+
+- **Windows x64 安装包**：[VineReader-Setup.exe](https://github.com/VineTurtleStudio/vine-releases/releases/latest/download/VineReader-Setup.exe)（NSIS，约 6.1 MB，适用于 Windows 10 / 11）
+- **发行说明与校验值**：[VineReader Releases](https://github.com/VineTurtleStudio/VineReader/releases)
+
+安装包未做代码签名，首次运行时 Windows SmartScreen 可能提示未知发布者，选择「更多信息 → 仍要运行」即可。Linux 与 macOS 安装包尚未提供，可按下方说明从源码构建。
+
 ## 从源码运行
 
 需要 Rust ≥ 1.77、Node.js ≥ 18、pnpm ≥ 10，以及对应平台的 Tauri 依赖（Windows 需 WebView2 与 MSVC 生成工具，Linux 需 WebKitGTK 等，macOS 需 Xcode 命令行工具）。
