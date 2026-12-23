@@ -101,8 +101,7 @@ fn root_key(p: &Path) -> String {
 }
 
 fn is_root_path(p: &Path) -> bool {
-    !p.components()
-        .any(|c| matches!(c, Component::Normal(_)))
+    !p.components().any(|c| matches!(c, Component::Normal(_)))
 }
 
 /// 求多个目录的最长公共祖先目录。
@@ -310,7 +309,9 @@ impl DbState {
             let dir = if format == "folder" {
                 p.clone()
             } else {
-                p.parent().map(Path::to_path_buf).unwrap_or_else(|| p.clone())
+                p.parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_else(|| p.clone())
             };
             by_root.entry(root_key(&dir)).or_default().push((id, dir));
         }
@@ -335,7 +336,9 @@ impl DbState {
             }
             for (path, ids) in groups {
                 let existing: Option<String> = conn
-                    .query_row("SELECT id FROM sources WHERE path = ?1", [&path], |row| row.get(0))
+                    .query_row("SELECT id FROM sources WHERE path = ?1", [&path], |row| {
+                        row.get(0)
+                    })
                     .optional()
                     .map_err(|e| e.to_string())?;
                 let sid = match existing {
@@ -583,7 +586,12 @@ impl DbState {
     }
 
     /// 把封面字节写入封面缓存目录并返回路径，不写数据库；供批量入库与封面保存共用。
-    pub fn store_cover_bytes(&self, book_id: &str, bytes: &[u8], ext: &str) -> Result<String, String> {
+    pub fn store_cover_bytes(
+        &self,
+        book_id: &str,
+        bytes: &[u8],
+        ext: &str,
+    ) -> Result<String, String> {
         let ext = ext.to_lowercase();
         let ext = if crate::library::COVER_EXTS.contains(&ext.as_str()) {
             ext
@@ -600,10 +608,7 @@ impl DbState {
     /// 扩展名不在白名单时回退为 png。
     pub fn store_copy_cover(&self, book_id: &str, src: &Path) -> Result<String, String> {
         let bytes = std::fs::read(src).map_err(|e| e.to_string())?;
-        let ext = src
-            .extension()
-            .and_then(|s| s.to_str())
-            .unwrap_or("png");
+        let ext = src.extension().and_then(|s| s.to_str()).unwrap_or("png");
         self.store_cover_bytes(book_id, &bytes, ext)
     }
 
@@ -640,25 +645,25 @@ impl DbState {
     }
 
     /// 清理历史元数据里被转义或原样带上的 CDATA 包裹，避免书架上出现 `<![CDATA[...]]>`。
-fn clean_title(raw: &str) -> String {
-    let mut text = raw.trim();
-    loop {
-        let next = if let Some(inner) = text.strip_prefix("<![CDATA[") {
-            inner.strip_suffix("]]>")
-        } else if let Some(inner) = text.strip_prefix("&lt;![CDATA[") {
-            inner.strip_suffix("]]&gt;")
-        } else {
-            None
-        };
-        match next {
-            Some(inner) => text = inner.trim(),
-            None => break,
+    fn clean_title(raw: &str) -> String {
+        let mut text = raw.trim();
+        loop {
+            let next = if let Some(inner) = text.strip_prefix("<![CDATA[") {
+                inner.strip_suffix("]]>")
+            } else if let Some(inner) = text.strip_prefix("&lt;![CDATA[") {
+                inner.strip_suffix("]]&gt;")
+            } else {
+                None
+            };
+            match next {
+                Some(inner) => text = inner.trim(),
+                None => break,
+            }
         }
+        text.to_string()
     }
-    text.to_string()
-}
 
-/// 读取某一条书库记录。
+    /// 读取某一条书库记录。
     pub fn get_book(&self, id: &str) -> Result<Option<BookEntry>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
@@ -717,11 +722,8 @@ fn clean_title(raw: &str) -> String {
         meta.merge_from(patch);
         if !meta.is_empty() {
             let json = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
-            conn.execute(
-                "UPDATE books SET meta_json = ?2 WHERE id = ?1",
-                (id, &json),
-            )
-            .map_err(|e| e.to_string())?;
+            conn.execute("UPDATE books SET meta_json = ?2 WHERE id = ?1", (id, &json))
+                .map_err(|e| e.to_string())?;
         }
         drop(conn);
         self.get_book(id)
@@ -883,7 +885,9 @@ fn clean_title(raw: &str) -> String {
     pub fn upsert_source(&self, path: &str, kind: &str, added_at: i64) -> Result<String, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let existing: Option<String> = conn
-            .query_row("SELECT id FROM sources WHERE path = ?1", [path], |row| row.get(0))
+            .query_row("SELECT id FROM sources WHERE path = ?1", [path], |row| {
+                row.get(0)
+            })
             .optional()
             .map_err(|e| e.to_string())?;
         if let Some(id) = existing {
@@ -1018,12 +1022,24 @@ fn clean_title(raw: &str) -> String {
         // 先还原导入来源目录；本地已有同 id / 同路径的记录保留，不覆盖。
         if let Some(srcs) = dump.get("sources").and_then(|s| s.as_array()) {
             for s in srcs {
-                let sid = s.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
-                let path = s.get("path").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let sid = s
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let path = s
+                    .get("path")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 if sid.is_empty() || path.is_empty() {
                     continue;
                 }
-                let kind = s.get("kind").and_then(|x| x.as_str()).unwrap_or("dir").to_string();
+                let kind = s
+                    .get("kind")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("dir")
+                    .to_string();
                 let added_at = s
                     .get("addedAt")
                     .or_else(|| s.get("added_at"))
@@ -1049,16 +1065,18 @@ fn clean_title(raw: &str) -> String {
 
         if let Some(books) = dump.get("books").and_then(|b| b.as_array()) {
             for b in books {
-                let id = b.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let id = b
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string();
                 if id.is_empty() {
                     continue;
                 }
                 let exists: i64 = conn
-                    .query_row(
-                        "SELECT COUNT(*) FROM books WHERE id = ?1",
-                        [&id],
-                        |row| row.get(0),
-                    )
+                    .query_row("SELECT COUNT(*) FROM books WHERE id = ?1", [&id], |row| {
+                        row.get(0)
+                    })
                     .map_err(|e| e.to_string())?;
                 if exists > 0 {
                     continue;
@@ -1069,7 +1087,11 @@ fn clean_title(raw: &str) -> String {
                     .and_then(|x| x.as_str())
                     .unwrap_or("")
                     .to_string();
-                let title = if title.trim().is_empty() { id.clone() } else { title };
+                let title = if title.trim().is_empty() {
+                    id.clone()
+                } else {
+                    title
+                };
                 let author = field("author", "author")
                     .and_then(|x| x.as_str())
                     .unwrap_or("")

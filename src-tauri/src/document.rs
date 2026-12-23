@@ -146,10 +146,7 @@ fn attr_from_tag(tag: &str, want: &str) -> Option<String> {
                 }
             } else {
                 let start = i;
-                while i < bytes.len()
-                    && !bytes[i].is_ascii_whitespace()
-                    && bytes[i] != b'>'
-                {
+                while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'>' {
                     i += 1;
                 }
                 value = tag[start..i].to_string();
@@ -170,7 +167,9 @@ fn html_meta(text: &str) -> DocumentMeta {
         if let Some(gt) = text[start..].find('>') {
             let content_start = start + gt + 1;
             if let Some(end_rel) = lower[content_start..].find("</title") {
-                let title = clean_text(&html_unescape(&text[content_start..content_start + end_rel]));
+                let title = clean_text(&html_unescape(
+                    &text[content_start..content_start + end_rel],
+                ));
                 if !title.is_empty() {
                     meta.title = Some(title);
                 }
@@ -220,7 +219,9 @@ fn html_meta(text: &str) -> DocumentMeta {
         scan = start + gt_rel + 1;
     }
     if meta.embedded.language.is_none() {
-        let html_pos = lower.find("<html").and_then(|i| text[i..].find('>').map(|g| (i, g)));
+        let html_pos = lower
+            .find("<html")
+            .and_then(|i| text[i..].find('>').map(|g| (i, g)));
         if let Some((i, g)) = html_pos {
             let tag = &text[i..i + g + 1];
             if let Some(lang) = attr_from_tag(tag, "lang") {
@@ -266,14 +267,12 @@ fn markdown_meta(text: &str) -> DocumentMeta {
     meta.title = fm.get("title").cloned().or_else(|| {
         body.lines().find_map(|line| {
             let t = line.trim();
-            t.strip_prefix("# ").map(|s| clean_text(s))
+            t.strip_prefix("# ")
+                .map(|s| clean_text(s))
                 .filter(|s| !s.is_empty())
         })
     });
-    meta.author = fm
-        .get("author")
-        .or_else(|| fm.get("authors"))
-        .cloned();
+    meta.author = fm.get("author").or_else(|| fm.get("authors")).cloned();
     if let Some(desc) = fm.get("description").or_else(|| fm.get("summary")) {
         meta.embedded.description = Some(desc.clone());
     }
@@ -714,7 +713,9 @@ fn docx_to_html(path: &Path) -> Result<String, String> {
             }
             Ok(Event::GeneralRef(r)) => {
                 if in_t && in_run {
-                    run_html.push_str(&escape_html(&decode_entity(&r.xml_content(XmlVersion::Implicit1_0))));
+                    run_html.push_str(&escape_html(&decode_entity(
+                        &r.xml_content(XmlVersion::Implicit1_0),
+                    )));
                 }
             }
             Ok(Event::End(e)) => {
@@ -899,7 +900,9 @@ fn odt_to_html(path: &Path) -> Result<String, String> {
             }
             Ok(Event::GeneralRef(r)) => {
                 if in_block {
-                    block_html.push_str(&escape_html(&decode_entity(&r.xml_content(XmlVersion::Implicit1_0))));
+                    block_html.push_str(&escape_html(&decode_entity(
+                        &r.xml_content(XmlVersion::Implicit1_0),
+                    )));
                 }
             }
             Ok(Event::End(e)) => {

@@ -87,7 +87,12 @@ struct PreparedBook {
 
 /// 解析单条归集条目：散图首图入封面缓存、EPUB / 漫画内嵌元数据与封面提取、计算内容指纹。
 /// 不写数据库，供批量入库合并为单次事务提交；解析失败静默回退，不阻断其余条目。
-fn prepare_entry(state: &DbState, mut entry: BookEntry, added_at: i64, source_id: &str) -> PreparedBook {
+fn prepare_entry(
+    state: &DbState,
+    mut entry: BookEntry,
+    added_at: i64,
+    source_id: &str,
+) -> PreparedBook {
     entry.source_id = source_id.to_string();
 
     // 散图文件夹：归集时已算出首张图路径，直接复制进封面缓存目录，书架经 asset 协议读取缓存。
@@ -202,7 +207,10 @@ fn ingest_batch(
     let results = state.upsert_books(&prepared);
     for (idx, res) in results.into_iter().enumerate() {
         if let Err(e) = res {
-            let title = prepared.get(idx).map(|(b, _, _)| b.title.as_str()).unwrap_or("");
+            let title = prepared
+                .get(idx)
+                .map(|(b, _, _)| b.title.as_str())
+                .unwrap_or("");
             eprintln!("[VineReader] 入库失败，已跳过（{title}）：{e}");
         }
     }
@@ -216,7 +224,11 @@ fn ingest_entry(
     source_id: &str,
 ) -> Result<(), String> {
     let prepared = prepare_entry(state, entry.clone(), added_at, source_id);
-    let result = state.upsert_book(&prepared.entry, prepared.added_at, prepared.fingerprint.as_deref());
+    let result = state.upsert_book(
+        &prepared.entry,
+        prepared.added_at,
+        prepared.fingerprint.as_deref(),
+    );
     if result.is_ok() {
         *entry = prepared.entry;
     }
@@ -396,7 +408,9 @@ fn get_file_associations() -> file_assoc::AssociationState {
 
 /// 按选中的扩展名集合写入 / 清理当前用户文件关联，返回最新状态。
 #[tauri::command]
-fn apply_file_associations(extensions: Vec<String>) -> Result<file_assoc::AssociationState, String> {
+fn apply_file_associations(
+    extensions: Vec<String>,
+) -> Result<file_assoc::AssociationState, String> {
     file_assoc::apply_associations(&extensions)
 }
 
@@ -548,19 +562,13 @@ fn upsert_annotation(
 
 /// 删除一条本地批注。
 #[tauri::command]
-fn delete_annotation(
-    state: tauri::State<'_, DbState>,
-    id: String,
-) -> Result<(), String> {
+fn delete_annotation(state: tauri::State<'_, DbState>, id: String) -> Result<(), String> {
     state.delete_annotation(&id)
 }
 
 /// 移除一条书库条目并连带清理其批注；仅删本地库记录，不动源电子书文件。
 #[tauri::command]
-fn delete_book(
-    state: tauri::State<'_, DbState>,
-    book_id: String,
-) -> Result<(), String> {
+fn delete_book(state: tauri::State<'_, DbState>, book_id: String) -> Result<(), String> {
     state.delete_book(&book_id)
 }
 
@@ -572,10 +580,7 @@ fn list_sources(state: tauri::State<'_, DbState>) -> Result<Vec<SourceEntry>, St
 
 /// 移除一条导入来源及其归集的全部条目与批注；源文件 / 目录保持不动。
 #[tauri::command]
-fn remove_source(
-    state: tauri::State<'_, DbState>,
-    source_id: String,
-) -> Result<(), String> {
+fn remove_source(state: tauri::State<'_, DbState>, source_id: String) -> Result<(), String> {
     state.remove_source(&source_id)
 }
 
@@ -728,10 +733,7 @@ async fn refresh_embedded_meta(
 
 /// 把书库与批注序列化为 JSON 备份，写出到用户选定的路径；不改动任何源电子书文件。
 #[tauri::command]
-fn export_library(
-    state: tauri::State<'_, DbState>,
-    target_path: String,
-) -> Result<String, String> {
+fn export_library(state: tauri::State<'_, DbState>, target_path: String) -> Result<String, String> {
     if library::path_traverses(&target_path) {
         return Err("无效的导出路径".to_string());
     }
@@ -1013,7 +1015,13 @@ async fn read_online_book(
     let cache_clone = cache_dir.clone();
     let saved = tauri::async_runtime::spawn_blocking(move || {
         cleanup_online_cache(&cache_clone);
-        online::download_to_file(&url, filename.as_deref(), &cache_clone, &task_id, &app_clone)
+        online::download_to_file(
+            &url,
+            filename.as_deref(),
+            &cache_clone,
+            &task_id,
+            &app_clone,
+        )
     })
     .await
     .map_err(|e| e.to_string())??;

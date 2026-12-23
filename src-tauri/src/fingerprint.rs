@@ -40,7 +40,12 @@ pub fn file_fingerprint(path: &Path) -> Option<String> {
         file.read_to_end(&mut tail).ok()?;
     }
 
-    Some(format!("{}:{}:{}", size, digest_of(&head), digest_of(&tail)))
+    Some(format!(
+        "{}:{}:{}",
+        size,
+        digest_of(&head),
+        digest_of(&tail)
+    ))
 }
 
 /// 散图文件夹指纹：图片文件名清单（自然排序）摘要；空目录返回 None。

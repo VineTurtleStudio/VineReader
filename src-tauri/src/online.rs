@@ -152,12 +152,7 @@ fn parse_formats(formats: &Value) -> Vec<OnlineFormat> {
         }
     }
     let mut out = Vec::new();
-    for (format, url) in [
-        ("epub", epub),
-        ("mobi", mobi),
-        ("pdf", pdf),
-        ("txt", txt),
-    ] {
+    for (format, url) in [("epub", epub), ("mobi", mobi), ("pdf", pdf), ("txt", txt)] {
         if let Some(url) = url {
             out.push(OnlineFormat {
                 format: format.to_string(),
@@ -296,9 +291,7 @@ fn normalize_http_url(raw: &str, allow_private: bool) -> Result<String, String> 
 /// 常见的 Google Drive / Dropbox / OneDrive 分享链接转成直接下载地址。
 fn normalize_url(raw: &str) -> Result<String, String> {
     let trimmed = normalize_http_url(raw, false)?;
-    let uri: ureq::http::Uri = trimmed
-        .parse()
-        .map_err(|_| "链接格式不正确".to_string())?;
+    let uri: ureq::http::Uri = trimmed.parse().map_err(|_| "链接格式不正确".to_string())?;
     let host = uri.host().unwrap_or("").to_lowercase();
     let path = uri.path();
     // Google Drive 分享链接：/file/d/<id>/view → uc?export=download&id=<id>
@@ -306,7 +299,9 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         if let Some(rest) = path.strip_prefix("/file/d/") {
             let id = rest.split('/').next().unwrap_or("");
             if !id.is_empty() {
-                return Ok(format!("https://drive.google.com/uc?export=download&id={id}"));
+                return Ok(format!(
+                    "https://drive.google.com/uc?export=download&id={id}"
+                ));
             }
         }
     }
@@ -321,7 +316,8 @@ fn normalize_url(raw: &str) -> Result<String, String> {
         }
     }
     // OneDrive 分享链接：追加 download=1，公开分享通常可直接下载。
-    if host == "1drv.ms" || host.ends_with("onedrive.live.com") || host.ends_with("sharepoint.com") {
+    if host == "1drv.ms" || host.ends_with("onedrive.live.com") || host.ends_with("sharepoint.com")
+    {
         if !trimmed.contains("download=1") {
             let sep = if trimmed.contains('?') { '&' } else { '?' };
             return Ok(format!("{trimmed}{sep}download=1"));
@@ -378,7 +374,8 @@ fn ext_from_mime(mime: &str) -> Option<&'static str> {
 fn sanitize_stem(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
-        let bad = ch.is_control() || matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
+        let bad =
+            ch.is_control() || matches!(ch, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
         out.push(if bad { '_' } else { ch });
         if out.chars().count() >= 80 {
             break;
@@ -390,8 +387,8 @@ fn sanitize_stem(raw: &str) -> String {
     }
     let lower = stem.to_lowercase();
     let reserved = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
-        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
     ];
     if reserved.contains(&lower.as_str()) {
         format!("_{stem}")
@@ -458,7 +455,9 @@ pub fn download_to_file_ex(
     if !resp.status().is_success() {
         let code = resp.status().as_u16();
         if code == 401 || code == 403 {
-            return Err(format!("服务器拒绝访问（HTTP {code}），请检查账号、密码或分享权限"));
+            return Err(format!(
+                "服务器拒绝访问（HTTP {code}），请检查账号、密码或分享权限"
+            ));
         }
         return Err(format!("下载失败（HTTP {code}）"));
     }
@@ -486,14 +485,21 @@ pub fn download_to_file_ex(
     // 文件名优先级：前端给出的书名 > Content-Disposition > URL 末段
     let mut ext: Option<String> = None;
     let mut stem_raw: Option<String> = None;
-    for candidate in [suggested_name.unwrap_or(""), disposition.as_deref().unwrap_or(""), &url_name] {
+    for candidate in [
+        suggested_name.unwrap_or(""),
+        disposition.as_deref().unwrap_or(""),
+        &url_name,
+    ] {
         if candidate.trim().is_empty() {
             continue;
         }
         if ext.is_none() {
             if let Some(found) = ext_from_name(candidate) {
                 ext = Some(found);
-                let name = candidate.rsplit(&['/', '\\'][..]).next().unwrap_or(candidate);
+                let name = candidate
+                    .rsplit(&['/', '\\'][..])
+                    .next()
+                    .unwrap_or(candidate);
                 let stem = Path::new(name)
                     .file_stem()
                     .and_then(|s| s.to_str())
@@ -509,7 +515,10 @@ pub fn download_to_file_ex(
         }
     }
     let Some(ext) = ext else {
-        return Err("无法识别文件格式，请确认链接指向 EPUB / PDF / TXT / MOBI / CBZ 等电子书文件".to_string());
+        return Err(
+            "无法识别文件格式，请确认链接指向 EPUB / PDF / TXT / MOBI / CBZ 等电子书文件"
+                .to_string(),
+        );
     };
     let stem = sanitize_stem(stem_raw.as_deref().unwrap_or("在线书籍"));
 
@@ -705,14 +714,18 @@ fn parse_multistatus(xml: &str, base_url: &str) -> Vec<WebDavEntry> {
             if name == "response" {
                 if in_response && !href.trim().is_empty() {
                     let raw_href = href.trim().to_string();
-                    let joined = if raw_href.starts_with("http://") || raw_href.starts_with("https://")
-                    {
-                        raw_href.clone()
-                    } else if raw_href.starts_with('/') {
-                        format!("{origin}{raw_href}")
-                    } else {
-                        format!("{}{}", base_url.trim_end_matches('/'), format!("/{raw_href}"))
-                    };
+                    let joined =
+                        if raw_href.starts_with("http://") || raw_href.starts_with("https://") {
+                            raw_href.clone()
+                        } else if raw_href.starts_with('/') {
+                            format!("{origin}{raw_href}")
+                        } else {
+                            format!(
+                                "{}{}",
+                                base_url.trim_end_matches('/'),
+                                format!("/{raw_href}")
+                            )
+                        };
                     let is_self = trimmed_eq_url(&joined, base_url);
                     if !is_self {
                         let decoded_href = percent_decode(&raw_href);
@@ -786,11 +799,7 @@ fn parse_multistatus(xml: &str, base_url: &str) -> Vec<WebDavEntry> {
 }
 
 fn trimmed_eq_url(a: &str, b: &str) -> bool {
-    let norm = |s: &str| {
-        percent_decode(s)
-            .trim_end_matches('/')
-            .to_lowercase()
-    };
+    let norm = |s: &str| percent_decode(s).trim_end_matches('/').to_lowercase();
     norm(a) == norm(b)
 }
 
@@ -855,7 +864,10 @@ pub fn webdav_list(
         other => map_ureq_error(other),
     })?;
     if resp.status().as_u16() != 207 && !resp.status().is_success() {
-        return Err(format!("WebDAV 返回异常状态（HTTP {}）", resp.status().as_u16()));
+        return Err(format!(
+            "WebDAV 返回异常状态（HTTP {}）",
+            resp.status().as_u16()
+        ));
     }
     let xml = resp
         .body_mut()

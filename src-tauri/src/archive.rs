@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
-use tar::Archive as TarArchive;
 use sevenz_rust2::{ArchiveReader, Error as SevenZError, Password};
+use tar::Archive as TarArchive;
 use zip::ZipArchive;
 
 use crate::library::{is_image_ext, natural_cmp, EmbeddedMeta};
@@ -70,7 +70,10 @@ fn sort_entry_paths(names: &mut [String]) {
     names.sort_by(|a, b| {
         let na = a.replace('\\', "/");
         let nb = b.replace('\\', "/");
-        natural_cmp(Some(std::ffi::OsStr::new(&na)), Some(std::ffi::OsStr::new(&nb)))
+        natural_cmp(
+            Some(std::ffi::OsStr::new(&na)),
+            Some(std::ffi::OsStr::new(&nb)),
+        )
     });
 }
 
@@ -131,7 +134,10 @@ fn list_zip_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, S
     names.sort_by(|a, b| {
         let na = a.replace('\\', "/");
         let nb = b.replace('\\', "/");
-        natural_cmp(Some(std::ffi::OsStr::new(&na)), Some(std::ffi::OsStr::new(&nb)))
+        natural_cmp(
+            Some(std::ffi::OsStr::new(&na)),
+            Some(std::ffi::OsStr::new(&nb)),
+        )
     });
     Ok(names)
 }
@@ -233,11 +239,7 @@ fn list_7z_images(path: &Path, password: Option<&str>) -> Result<Vec<String>, St
     Ok(names)
 }
 
-fn read_7z_entry(
-    path: &Path,
-    name: &str,
-    password: Option<&str>,
-) -> Result<Vec<u8>, String> {
+fn read_7z_entry(path: &Path, name: &str, password: Option<&str>) -> Result<Vec<u8>, String> {
     let mut reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
     let buf = reader.read_file(name).map_err(map_7z_err)?;
     check_entry_size(&buf)?;
@@ -343,7 +345,11 @@ fn read_named_entry(
             let mut archive = TarArchive::new(file);
             for entry in archive.entries().map_err(|e| e.to_string())? {
                 let mut entry = entry.map_err(|e| e.to_string())?;
-                let entry_name = entry.path().map_err(|e| e.to_string())?.to_string_lossy().into_owned();
+                let entry_name = entry
+                    .path()
+                    .map_err(|e| e.to_string())?
+                    .to_string_lossy()
+                    .into_owned();
                 if entry_name.to_lowercase() == target {
                     let mut buf = Vec::new();
                     entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -353,7 +359,8 @@ fn read_named_entry(
             Ok(None)
         }
         Container::SevenZ => {
-            let reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+            let reader =
+                ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
             let found = reader
                 .archive()
                 .files
@@ -362,7 +369,8 @@ fn read_named_entry(
                 .map(|e| e.name.clone());
             match found {
                 Some(name) => {
-                    let mut reader = ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
+                    let mut reader =
+                        ArchiveReader::open(path, sevenz_password(password)).map_err(map_7z_err)?;
                     let buf = reader.read_file(&name).map_err(map_7z_err)?;
                     Ok(Some(buf))
                 }
@@ -684,11 +692,11 @@ fn decode_entities(raw: &str) -> String {
                 "apos" => Some('\''),
                 "nbsp" => Some(' '),
                 _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                    u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                    u32::from_str_radix(&ent[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
                 }
-                _ if ent.starts_with('#') => {
-                    ent[1..].parse::<u32>().ok().and_then(char::from_u32)
-                }
+                _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
                 _ => None,
             };
             if let Some(ch) = decoded {
@@ -966,7 +974,10 @@ fn opf_from_container(xml: &str) -> Option<String> {
 /// 从单个开标签文本中按属性名取双引号值。
 fn attr_value(tag: &str, name: &str) -> Option<String> {
     let needle = format!("{name}=\"");
-    let idx = tag.to_ascii_lowercase().find(&needle.to_ascii_lowercase())? + needle.len();
+    let idx = tag
+        .to_ascii_lowercase()
+        .find(&needle.to_ascii_lowercase())?
+        + needle.len();
     let end = tag[idx..].find('"')? + idx;
     Some(tag[idx..end].trim().to_string())
 }
@@ -1018,7 +1029,9 @@ fn meta_cover_id(opf: &str) -> Option<String> {
 /// ① properties 含 `cover-image`；② meta cover 指向的 id；③ 图片类型且 href 含 cover。
 fn pick_cover_href(items: &[ManifestItem], opf: &str) -> Option<String> {
     let is_image = |m: &Option<String>| {
-        m.as_deref().map(|v| v.starts_with("image/")).unwrap_or(false)
+        m.as_deref()
+            .map(|v| v.starts_with("image/"))
+            .unwrap_or(false)
     };
     if let Some(item) = items.iter().find(|i| {
         i.properties
@@ -1053,7 +1066,9 @@ fn read_opf_from_archive(archive: &mut ZipArchive<File>) -> Result<Option<String
     let mut opf_path: Option<String> = None;
     if let Ok(mut container) = archive.by_name("META-INF/container.xml") {
         let mut buf = String::new();
-        container.read_to_string(&mut buf).map_err(|e| e.to_string())?;
+        container
+            .read_to_string(&mut buf)
+            .map_err(|e| e.to_string())?;
         opf_path = opf_from_container(&buf);
     }
     if opf_path.is_none() {
@@ -1102,8 +1117,8 @@ fn parse_epub_opf(opf: &str) -> EpubMeta {
     let publisher = first_tag_text(opf, "dc:publisher");
     let language = first_tag_text(opf, "dc:language").map(|l| truncate_chars(&l, 32));
 
-    let raw_date = first_tag_text(opf, "dc:date")
-        .or_else(|| meta_property_text(opf, "dcterms:modified"));
+    let raw_date =
+        first_tag_text(opf, "dc:date").or_else(|| meta_property_text(opf, "dcterms:modified"));
     let published = raw_date.map(|d| {
         let cut = d.split(['T', ' ']).next().unwrap_or(&d).trim();
         truncate_chars(cut, 32)

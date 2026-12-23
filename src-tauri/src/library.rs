@@ -196,7 +196,10 @@ fn scan_node(dir: &Path) -> ScanNode {
 
     for item in read_dir.flatten() {
         let path = item.path();
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
         if path.is_dir() {
             if !is_hidden_dir(name) {
                 subdirs.push(path);
@@ -329,7 +332,10 @@ pub fn sort_images_by_relative_path(root: &Path, images: &mut [PathBuf]) {
     images.sort_by(|a, b| {
         let ka = key(a);
         let kb = key(b);
-        natural_cmp(Some(std::ffi::OsStr::new(&ka)), Some(std::ffi::OsStr::new(&kb)))
+        natural_cmp(
+            Some(std::ffi::OsStr::new(&ka)),
+            Some(std::ffi::OsStr::new(&kb)),
+        )
     });
 }
 
@@ -339,7 +345,10 @@ fn collect_images(dir: &Path, out: &mut Vec<PathBuf>) {
     };
     for item in read_dir.flatten() {
         let path = item.path();
-        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
         if path.is_dir() {
             // 与扫描归集一致：跳过点开头的隐藏目录，避免把缩略图目录收进图集。
             if !is_hidden_dir(name) {
@@ -369,11 +378,15 @@ pub fn natural_cmp(a: Option<&std::ffi::OsStr>, b: Option<&std::ffi::OsStr>) -> 
             let mut an = String::new();
             let mut bn = String::new();
             while let Some(c) = ai.peek() {
-                if !c.is_ascii_digit() { break; }
+                if !c.is_ascii_digit() {
+                    break;
+                }
                 an.push(ai.next().unwrap());
             }
             while let Some(c) = bi.peek() {
-                if !c.is_ascii_digit() { break; }
+                if !c.is_ascii_digit() {
+                    break;
+                }
                 bn.push(bi.next().unwrap());
             }
             let av: u128 = an.parse().unwrap_or(0);

@@ -45,9 +45,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// 单张封面字节上限：避免异常大图占满内存。
 const COVER_MAX_BYTES: usize = 5 * 1024 * 1024;
 
-fn build_get(
-    url: &str,
-) -> Result<ureq::http::Response<ureq::Body>, String> {
+fn build_get(url: &str) -> Result<ureq::http::Response<ureq::Body>, String> {
     let config = ureq::Agent::config_builder()
         .timeout_global(Some(REQUEST_TIMEOUT))
         .build();
@@ -110,8 +108,11 @@ fn from_google(v: &Value) -> Option<OnlineMeta> {
         .get("industryIdentifiers")
         .and_then(|id| id.as_array())
         .and_then(|arr| {
-            arr.iter()
-                .find_map(|x| x.get("identifier").and_then(|s| s.as_str()).map(String::from))
+            arr.iter().find_map(|x| {
+                x.get("identifier")
+                    .and_then(|s| s.as_str())
+                    .map(String::from)
+            })
         });
     Some(OnlineMeta {
         title,
@@ -172,11 +173,7 @@ pub fn download_cover(url: &str) -> Result<(Vec<u8>, String), String> {
         return Err("封面地址仅支持 HTTPS".to_string());
     }
     let resp = build_get(url)?;
-    let content_type = resp
-        .body()
-        .mime_type()
-        .unwrap_or("image/jpeg")
-        .to_string();
+    let content_type = resp.body().mime_type().unwrap_or("image/jpeg").to_string();
     let bytes = resp
         .into_body()
         .with_config()
